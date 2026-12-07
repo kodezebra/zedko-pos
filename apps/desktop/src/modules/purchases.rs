@@ -418,6 +418,34 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                     );
                 } else {
                     components::divider(ui);
+                    // The number boxes sit in a right-to-left Sides row. Give them
+                    // a header built the same way so each box is named before it
+                    // is typed into: cost, count, and units in one pack.
+                    let head = |ui: &mut egui::Ui, text: &str, width: f32| {
+                        let height = ui.spacing().interact_size.y;
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, height),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| components::table_header(ui, text),
+                        );
+                    };
+                    egui::containers::Sides::new()
+                        .height(20.0)
+                        .shrink_left()
+                        .show(
+                            ui,
+                            |ui| components::table_header(ui, "Product"),
+                            |ui| {
+                                // Right side first: same order as a line, from the
+                                // trash button back to the pack size.
+                                head(ui, "", 44.0);
+                                head(ui, "Unit cost", 110.0);
+                                components::caption(ui, "×");
+                                head(ui, "Qty", 70.0);
+                                components::caption(ui, "per pack");
+                                head(ui, "Units", 54.0);
+                            },
+                        );
                     for (index, line) in draft.lines.iter_mut().enumerate() {
                         // The numbers are a quantity and a unit cost, so the row
                         // says so with the one symbol that reads as arithmetic:
