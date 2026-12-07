@@ -137,6 +137,13 @@ impl State {
         let Some(draft) = self.purchase_editor.as_mut() else {
             return;
         };
+        // One line per product. The picker used to add another line on a
+        // second click, so a shop that tapped twice planned two boxes and
+        // received the same goods twice.
+        if draft.lines.iter().any(|line| line.product_id == product_id) {
+            self.notice = Some(format!("{name} is already on the restock list."));
+            return;
+        }
         draft.lines.push(PurchaseLineDraft {
             product_id,
             name,
@@ -146,8 +153,8 @@ impl State {
                 .map(|cost| plain_amount(cost, currency))
                 .unwrap_or_default(),
             pack_size: pack_size.to_string(),
-            // Typed from the pack at receiving time; a plan may hold the same
-            // product twice only when the two deliveries are dated apart.
+            // Typed from the pack at receiving time. One line per product: a
+            // second delivery, even with a different date, is a second trip.
             expires_on: String::new(),
         });
         draft.confirm_receive = false;

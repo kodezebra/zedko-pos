@@ -783,7 +783,7 @@ fn purchase_picker_offers_unadded_products_first() {
 #[test]
 fn purchase_picker_action_says_when_a_line_is_a_repeat() {
     assert_eq!(purchases::product_picker_action(false), "Add");
-    assert_eq!(purchases::product_picker_action(true), "Add again");
+    assert_eq!(purchases::product_picker_action(true), "Added");
 }
 
 #[test]
