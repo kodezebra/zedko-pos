@@ -2853,6 +2853,33 @@ fn a_catalog_row_adds_a_product_to_the_restock_list() {
     let _ = std::fs::remove_file(path);
 }
 
+/// The picker's Add button keeps one line per product. A second press used to
+/// plan the same goods twice, which a delivery then received as two lines.
+#[test]
+fn a_picker_adds_a_product_only_once() {
+    let (mut state, path) = state("restock-picker-once", Currency::UGX);
+    let id = state.products[0].id;
+    crate::db::track_product(&state.store, id, 2, 5, Some(20), None).expect("track");
+    state.reload_stock();
+    state.start_purchase();
+
+    state.purchase_add_product(id);
+    assert_eq!(state.purchase_editor.as_ref().expect("list").lines.len(), 1);
+
+    state.purchase_add_product(id);
+    let draft = state.purchase_editor.as_ref().expect("list");
+    assert_eq!(draft.lines.len(), 1, "one line per product");
+    assert!(
+        state
+            .notice
+            .as_deref()
+            .is_some_and(|notice| notice.contains("already")),
+        "the second press says why nothing was added"
+    );
+
+    let _ = std::fs::remove_file(path);
+}
+
 /// The toolbar's bulk path fills the same list from the warning lines.
 #[test]
 fn restock_low_starts_a_list_from_low_products() {

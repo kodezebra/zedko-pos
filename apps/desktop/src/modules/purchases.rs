@@ -225,9 +225,10 @@ impl PurchaseDerived {
     }
 }
 
-/// The action on a picker row: a second line reads differently from a first.
+/// The action on a picker row. A product already on the list has no second
+/// Add: the till keeps one line per product, so the row says what happened.
 pub(super) fn product_picker_action(already_on_list: bool) -> &'static str {
-    if already_on_list { "Add again" } else { "Add" }
+    if already_on_list { "Added" } else { "Add" }
 }
 
 pub(super) fn derive_purchase(state: &State) -> PurchaseDerived {
@@ -492,7 +493,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                 text_field(ui, &mut line.expires_on, "YYYY-MM-DD", 130.0)
                                     .on_hover_text(
                                         "The date printed on the pack — required when you receive it. \
-                                     Mixed dates: add the product twice.",
+                                     A second dated delivery needs a second trip.",
                                     );
                             });
                         }
