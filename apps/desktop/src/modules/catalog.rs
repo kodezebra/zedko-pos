@@ -1111,7 +1111,7 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
         components::caption(
             ui,
             if draft.quick {
-                "Name, price and category are enough to start selling. Add the rest later."
+                "Name, price and category are enough to start selling. The price is for one loose item; packs and wholesale are under More details."
             } else {
                 "The price is stored exactly as entered. The till rounds cash at payment."
             },
@@ -1186,6 +1186,12 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                 if response.changed() {
                     draft.note_price_typed();
                 }
+                components::caption(
+                    ui,
+                    &format!(
+                        "Price of one loose {each}. A sealed box gets its own price under More details."
+                    ),
+                );
                 if draft.price_was_filled_from_pack() {
                     components::caption(
                         ui,
@@ -1306,8 +1312,9 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                             ui.vertical(|ui| {
                                 components::field_label(ui, &format!("Units per pack ({each})"));
                                 ui.add_space(SPACING.xs);
-                                text_field(ui, &mut draft.pack_size, "1", 90.0)
-                                    .on_hover_text(format!("How many {each} one sealed pack holds."));
+                                text_field(ui, &mut draft.pack_size, "1", 90.0).on_hover_text(
+                                    format!("How many {each} are in one sealed box."),
+                                );
                                 inline_error(ui, draft.error.as_ref(), state::Field::PackSize);
                             });
 
@@ -1319,15 +1326,25 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                                     &format!("Pack price ({pack_label}, {})", currency.code()),
                                 );
                                 ui.add_space(SPACING.xs);
-                                text_field(ui, &mut draft.pack_price, "Optional", 130.0);
+                                text_field(ui, &mut draft.pack_price, "Whole box, e.g. 2800", 130.0)
+                                    .on_hover_text(format!(
+                                        "Total price of the whole sealed box, not one {each}."
+                                    ));
                                 inline_error(ui, draft.error.as_ref(), state::Field::PackPrice);
                             });
                         });
                         ui.add_space(SPACING.xs);
                         components::caption(
                             ui,
-                            "Set to 1 when there is no sealed pack — the pack price and \
-                             pack barcode are then ignored.",
+                            &format!(
+                                "A box of 100 {each} has Units per pack 100 and Pack price 2,800 \
+                                 for the whole box. The selling price above stays for one {each}."
+                            ),
+                        );
+                        components::caption(
+                            ui,
+                            "Set to 1 if you sell only loose items — the pack price and pack \
+                             barcode are then ignored.",
                         );
 
                         ui.add_space(SPACING.sm);
@@ -1349,19 +1366,23 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                     .id_salt("pos_product_wholesale")
                     .show(ui, |ui| {
                         ui.add_space(SPACING.xs);
-                        components::caption(
+                        components::field_label(
                             ui,
-                            &format!(
-                                "Price of one {each} for a wholesale buyer, in {}.",
-                                currency.code()
-                            ),
+                            &format!("Wholesale price per {each} ({})", currency.code()),
                         );
                         text_field(ui, &mut draft.wholesale_price, "Optional", 130.0)
                             .on_hover_text("Leave blank to charge everyone the shelf price.");
                         components::caption(
                             ui,
-                            "The wholesale switch on the till charges this price from the \
-                             first unit, and never more than the shelf price.",
+                            &format!(
+                                "For one loose {each}, not a box. Leave blank to charge everyone \
+                                 the shelf price."
+                            ),
+                        );
+                        components::caption(
+                            ui,
+                            "The wholesale switch charges this from the first unit, never above \
+                             the shelf price. A sealed pack keeps its box price.",
                         );
                         inline_error(ui, draft.error.as_ref(), state::Field::WholesalePrice);
                     });
