@@ -100,7 +100,7 @@ jobs:
       - name: Build
         run: cargo build --release --locked -p desktop --target x86_64-pc-windows-msvc
 
-      - name: Assert no VC++ runtime dependency
+      - name: Assert the exe is self-contained and has no console
         shell: pwsh
         run: |
           $exe = "target/x86_64-pc-windows-msvc/release/desktop.exe"
@@ -116,6 +116,11 @@ jobs:
           $bad = & $dumpbin /nologo /dependents $exe |
             Select-String -Pattern 'VCRUNTIME|MSVCP|ucrtbase|api-ms-win-crt'
           if ($bad) { throw "Binary still imports the VC++ runtime: $bad" }
+          $headers = & $dumpbin /nologo /headers $exe
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed on $exe" }
+          if (-not ($headers | Select-String -Pattern 'Windows GUI')) {
+            throw "Release exe has a console subsystem; check windows_subsystem in main.rs"
+          }
 
       - name: Stage files for Windows installer
         run: |

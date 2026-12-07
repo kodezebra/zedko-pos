@@ -560,10 +560,17 @@ pub fn preview_pdf(detail: &SaleDetail, pdf: &[u8]) -> io::Result<std::path::Pat
 /// still keeps the file; only the convenience of opening it is lost.
 pub fn open_in_viewer(path: &Path) -> io::Result<()> {
     #[cfg(target_os = "windows")]
-    let result = std::process::Command::new("cmd")
-        .args(["/C", "start", ""])
-        .arg(path)
-        .spawn();
+    let result = {
+        // The app has no console in a release build, but Windows gives a
+        // console child one by default. Hide the short-lived `cmd` so opening
+        // a preview never flashes a black window beside the till.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "start", ""]).arg(path);
+        command.creation_flags(CREATE_NO_WINDOW);
+        command.spawn()
+    };
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open").arg(path).spawn();
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
