@@ -55,6 +55,17 @@ fn balances_report(state: &State) -> Report {
         )
 }
 
+/// The column names, in the same shape as the catalog and other ledgers.
+fn customer_header(ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        components::table_header(ui, "Customer");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            components::table_header(ui, "Rate");
+        });
+    });
+    components::divider(ui);
+}
+
 /// The regular customers and the rate each one buys at.
 fn customers_card(ui: &mut egui::Ui, state: &mut State) {
     components::card(ui, |ui| {
@@ -71,6 +82,10 @@ fn customers_card(ui: &mut egui::Ui, state: &mut State) {
             components::caption(ui, "No regular customers yet.");
         }
 
+        if !state.customers.is_empty() {
+            customer_header(ui);
+        }
+
         let mut edit = None;
         let mut archive = None;
         for customer in &state.customers {
@@ -79,26 +94,54 @@ fn customers_card(ui: &mut egui::Ui, state: &mut State) {
                 .iter()
                 .find(|balance| balance.id == customer.id)
                 .filter(|balance| balance.outstanding_minor > 0);
+            let phone = customer
+                .phone
+                .as_deref()
+                .filter(|phone| !phone.trim().is_empty());
+            let extra_lines = usize::from(phone.is_some())
+                + usize::from(owing.is_some())
+                + usize::from(owing.is_some_and(|balance| balance.overdue_minor > 0));
             ui.horizontal(|ui| {
-                ui.label(components::semibold(&customer.name).size(TYPE.body));
-                if customer.discount_bp > 0 {
-                    components::caption(ui, &percent_text(customer.discount_bp));
-                } else {
-                    components::caption(ui, "no discount");
-                }
-                if let Some(balance) = owing {
-                    let owed = money::Money::new(balance.outstanding_minor, state.currency);
-                    components::caption(ui, &format!("owes {}", owed.format()));
-                    if balance.overdue_minor > 0 {
-                        let late = money::Money::new(balance.overdue_minor, state.currency);
-                        components::caption(ui, &format!("· {} overdue", late.format()));
-                    }
-                }
-                if let Some(phone) = customer.phone.as_deref().filter(|p| !p.trim().is_empty()) {
-                    components::caption(ui, phone);
-                }
+                ui.set_min_height(44.0 + 16.0 * extra_lines as f32);
+                // Reserve the right edge for the rate and the two row actions,
+                // so a long name or phone number cannot push them off-screen.
+                const ACTIONS_WIDTH: f32 = 190.0;
+                let text_width = (ui.available_width() - ACTIONS_WIDTH).max(120.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(text_width, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.label(components::semibold(&customer.name).size(TYPE.body));
+                        if let Some(phone) = phone {
+                            components::caption(ui, phone);
+                        }
+                        if let Some(balance) = owing {
+                            let owed = money::Money::new(balance.outstanding_minor, state.currency);
+                            ui.label(
+                                egui::RichText::new(format!("owes {}", owed.format()))
+                                    .size(TYPE.small)
+                                    .color(egui::Color32::from(theme::current(ui.ctx()).danger)),
+                            );
+                            if balance.overdue_minor > 0 {
+                                let late = money::Money::new(balance.overdue_minor, state.currency);
+                                ui.label(
+                                    egui::RichText::new(format!("{} overdue", late.format()))
+                                        .size(TYPE.small)
+                                        .color(egui::Color32::from(
+                                            theme::current(ui.ctx()).danger,
+                                        )),
+                                );
+                            }
+                        }
+                    },
+                );
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if customer.discount_bp > 0 {
+                        components::caption(ui, &percent_text(customer.discount_bp));
+                    } else {
+                        components::caption(ui, "no discount");
+                    }
                     if actions::toolbar_compact(ui, "Archive").clicked() {
                         archive = Some(customer.id);
                     }
@@ -107,7 +150,7 @@ fn customers_card(ui: &mut egui::Ui, state: &mut State) {
                     }
                 });
             });
-            ui.add_space(SPACING.xs);
+            components::divider(ui);
         }
 
         if let Some(id) = archive {
