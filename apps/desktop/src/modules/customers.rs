@@ -182,67 +182,70 @@ fn customers_card(ui: &mut egui::Ui, state: &mut State) {
         }
 
         ui.add_space(SPACING.md);
-        if state.customer_editor.is_some() {
-            customer_form(ui, state);
-        } else if actions::toolbar(ui, "Add customer").clicked() {
+        if actions::toolbar(ui, "Add customer").clicked() {
             state.start_customer();
         }
     });
 }
 
-/// The add/edit form, drawn inside the customer card.
+/// The add/edit form, as a modal over the regulars list.
 ///
 /// The buttons are collected as flags and applied after the draft borrow ends:
-/// saving needs the whole state, and the draft lives in it.
-fn customer_form(ui: &mut egui::Ui, state: &mut State) {
+/// saving reads the directory and writes the store, which needs the whole state.
+pub fn customer_editor_modal(ctx: &egui::Context, state: &mut State) {
+    let Some(draft) = state.customer_editor.as_mut() else {
+        return;
+    };
+
     let mut save = false;
     let mut cancel = false;
 
-    if let Some(draft) = state.customer_editor.as_mut() {
+    modal(ctx, egui::Id::new("pos_customer_editor")).show(ctx, |ui| {
+        ui.set_width(420.0);
+
         let heading = if draft.id.is_some() {
             "Edit customer"
         } else {
             "New customer"
         };
-        components::section_title(ui, heading);
+        ui.label(components::semibold(heading).size(TYPE.heading));
+        components::caption(
+            ui,
+            "Only a name is required. The rate and credit limit are terms you can add later.",
+        );
+
+        ui.add_space(SPACING.md);
+        components::field_label(ui, "Name");
         ui.add_space(SPACING.xs);
+        components::search_field(ui, &mut draft.name, "e.g. Mama Njeri");
 
+        ui.add_space(SPACING.md);
+        components::field_label(ui, "Phone (optional)");
+        ui.add_space(SPACING.xs);
+        text_field(ui, &mut draft.phone, "+256 700 000", ui.available_width());
+
+        ui.add_space(SPACING.md);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = SPACING.sm;
-            components::field_label(ui, "Name");
-            text_field(ui, &mut draft.name, "e.g. Mama Njeri", 220.0);
-            ui.add_space(SPACING.md);
-            components::field_label(ui, "Phone");
-            text_field(ui, &mut draft.phone, "optional", 160.0);
+            ui.spacing_mut().item_spacing.x = SPACING.md;
+            ui.vertical(|ui| {
+                components::field_label(ui, "Discount (% off)");
+                ui.add_space(SPACING.xs);
+                text_field(ui, &mut draft.discount, "0", 90.0);
+            });
+            ui.vertical(|ui| {
+                components::field_label(ui, "Credit limit (0 = none)");
+                ui.add_space(SPACING.xs);
+                text_field(ui, &mut draft.credit_limit, "0", 120.0);
+            });
         });
+        components::caption(
+            ui,
+            "The rate comes off every basket; the limit is the most they may owe.",
+        );
 
-        ui.add_space(SPACING.sm);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = SPACING.sm;
-            components::field_label(ui, "Discount");
-            text_field(ui, &mut draft.discount, "0", 90.0);
-            components::caption(ui, "% off every basket");
-        });
+        string_error(ui, draft.error.as_ref());
 
-        ui.add_space(SPACING.sm);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = SPACING.sm;
-            components::field_label(ui, "Credit limit");
-            text_field(ui, &mut draft.credit_limit, "0", 120.0);
-            components::caption(ui, "most they may owe · 0 means no credit");
-        });
-
-        if let Some(error) = &draft.error {
-            ui.add_space(SPACING.sm);
-            ui.label(
-                egui::RichText::new(error)
-                    .size(TYPE.small)
-                    .color(ui.visuals().error_fg_color),
-            );
-        }
-
-        ui.add_space(SPACING.sm);
-        actions::end(ui, |ui| {
+        actions::footer(ui, |ui| {
             if actions::primary(ui, "Save").clicked() {
                 save = true;
             }
@@ -250,6 +253,15 @@ fn customer_form(ui: &mut egui::Ui, state: &mut State) {
                 cancel = true;
             }
         });
+    });
+
+    // Keyboard, like the other forms: Enter saves from any field and Escape
+    // leaves without saving, which is what the buttons do.
+    if ctx.input(|input| input.key_pressed(egui::Key::Enter)) {
+        save = true;
+    }
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        cancel = true;
     }
 
     if save {
