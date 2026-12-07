@@ -6,12 +6,11 @@
 
 use super::*;
 
-/// Which price ladder the till is selling on.
+/// Which price the till is selling on.
 ///
-/// Retail prices from the product's quantity breaks: the price is a property of
-/// the count, so ten units can cost less each than one. Wholesale pins every
-/// loose unit to the deepest rung the shop offers, whatever the count — a
-/// wholesale buyer negotiates for the floor price, not for one unit at a time.
+/// Retail charges the shelf price. Wholesale charges the price the shop
+/// negotiated for that product, from the first unit — a wholesale buyer does
+/// not have to buy a box to get the floor price.
 ///
 /// The mode belongs to the sale in progress, not to the catalog: switching it
 /// reprices the lines already in the basket, and the next sale starts retail
@@ -43,16 +42,20 @@ pub struct CartLine {
     pub product_id: i64,
     pub name: String,
     pub qty: i64,
-    /// Price per unit, in minor units.
+    /// Price per unit actually charged, in minor units.
     pub unit_minor: i64,
+    /// The shelf price this line was added at. Kept so switching back to
+    /// retail restores the original terms, even after the catalog changes.
+    pub retail_minor: i64,
+    /// The negotiated price for a loose unit. `None` for a pack, whose price
+    /// is already the bulk deal, and for a product with no wholesale price.
+    pub wholesale_minor: Option<i64>,
     /// How many base units one line unit holds: `1` for a loose unit, the pack
     /// size for a sealed pack. Stock leaves the shelf by this, and the line is
     /// merged by `(product_id, unit_factor)` so a pack and a loose unit never
     /// merge.
     pub unit_factor: i64,
     pub unit_label: Option<String>,
-    pub tiers: Vec<PriceTier>,
-    pub tier_qty: Option<i64>,
     pub wholesale: bool,
 }
 
@@ -71,68 +74,45 @@ impl CartLine {
         self.qty * self.unit_minor
     }
 
-    /// Set the count and price the line again.
-    ///
-    /// Repricing is the whole point of a quantity break: the break is a
-    /// property of the count, so every path that changes the count goes through
-    /// here rather than assigning `qty`.
+    /// Set the count. The count no longer changes the price — a wholesale
+    /// buyer already pays the floor price on the first unit — but the setter
+    /// keeps every caller on one path if that ever changes.
     pub fn set_qty(&mut self, qty: i64) {
         self.qty = qty;
         self.reprice();
     }
 
-    /// Price this line wholesale, or put it back on the retail ladder.
+    /// Price this line wholesale, or put it back at the shelf price.
     ///
-    /// The flag lives on the line, so a later `set_qty` keeps the terms: the
-    /// cashier who bumps a wholesale line's count must not silently move it to
-    /// retail prices.
+    /// The flag lives on the line, so a line added while the till was in
+    /// wholesale mode keeps those terms after the mode switches back only if
+    /// the cashier switches it again — `set_customer_mode` reprices every line.
     pub fn set_wholesale(&mut self, wholesale: bool) {
         self.wholesale = wholesale;
         self.reprice();
     }
 
-    /// Price the line from its count, or from the wholesale flag.
-    ///
-    /// Retail takes the deepest rung this line reaches; below the first break
-    /// the shelf price stands, which is why the ladder carries a rung at one
-    /// unit. Wholesale takes the last rung outright: the ladder is ascending,
-    /// so the last is the floor.
+    /// Price the line from the mode and the terms it was added under.
     fn reprice(&mut self) {
-        if self.wholesale {
-            if let Some(tier) = self.tiers.last() {
-                self.unit_minor = tier.price_minor;
-                // No rung explains the price: the mode does. Printing "50+
-                // price" on a single unit would be a lie.
-                self.tier_qty = None;
-            }
-            return;
-        }
-        let Some(tier) = self
-            .tiers
-            .iter()
-            .rev()
-            .find(|tier| tier.min_qty <= self.qty)
-        else {
-            return;
+        self.unit_minor = if self.wholesale {
+            self.wholesale_minor.unwrap_or(self.retail_minor)
+        } else {
+            self.retail_minor
         };
-        self.unit_minor = tier.price_minor;
-        self.tier_qty = (tier.min_qty > 1).then_some(tier.min_qty);
     }
 
-    /// What to call the price on this line, when it is not the shelf price:
-    /// `10+ price`, or `Wholesale`.
+    /// What to call the price on this line, when it is not the shelf price.
     ///
-    /// A pack's ladder is one rung at its own price, so "Wholesale" on a pack
-    /// would explain nothing: the pack price is already the bulk deal. The same
-    /// goes for a product with no breaks — wholesale and retail charge the same,
-    /// and a label would promise a saving the line does not show.
+    /// A pack is already the bulk deal, and a product whose wholesale price
+    /// matches its shelf price offers no saving: neither should claim a
+    /// "Wholesale" label the line does not show.
     pub fn tier_label(&self) -> Option<String> {
-        if self.wholesale {
-            let floor = self.tiers.last()?.price_minor;
-            let shelf = self.tiers.first()?.price_minor;
-            return (self.unit_factor == 1 && floor < shelf).then(|| "Wholesale".to_owned());
-        }
-        self.tier_qty.map(|qty| format!("{qty}+ price"))
+        (self.wholesale
+            && self.unit_factor == 1
+            && self
+                .wholesale_minor
+                .is_some_and(|price| price < self.retail_minor))
+        .then(|| "Wholesale".to_owned())
     }
 }
 
@@ -246,13 +226,13 @@ impl State {
     /// the same catalog row: the price and what leaves the shelf differ, and
     /// merging them would erase that. Scanning the same barcode twice still
     /// reads "2 × Espresso", not two lines: the cashier checks quantities, not
-    /// line counts. The line keeps the name and ladder it was added under, so
+    /// line counts. The line keeps the name and prices it was added under, so
     /// editing the catalog mid-sale cannot silently reprice something already
     /// in the basket.
     pub fn add_to_cart(&mut self, product: &Product, unit_factor: i64) {
         self.notice = None;
         let unit_factor = unit_factor.max(1);
-        let (unit_minor, unit_label, tiers) = if unit_factor > 1 {
+        let (unit_minor, unit_label, wholesale_minor) = if unit_factor > 1 {
             let Some(pack_price) = product.pack_price_minor else {
                 self.notice = Some(format!(
                     "{} has no pack price yet; set one in the catalog.",
@@ -260,25 +240,11 @@ impl State {
                 ));
                 return;
             };
-            (
-                pack_price,
-                Some(format!("pack of {unit_factor}")),
-                // A pack is the bulk deal. The ladder is one rung so the line
-                // reprices like every other line, without a break to reach.
-                vec![PriceTier {
-                    min_qty: 1,
-                    price_minor: pack_price,
-                }],
-            )
+            // A pack is the bulk deal. It has no wholesale price of its own.
+            (pack_price, Some(format!("pack of {unit_factor}")), None)
         } else {
             let label = (product.unit_label != "unit").then(|| product.unit_label.clone());
-            let mut tiers = Vec::with_capacity(product.tiers.len() + 1);
-            tiers.push(PriceTier {
-                min_qty: 1,
-                price_minor: product.price_minor,
-            });
-            tiers.extend(product.tiers.iter().copied());
-            (product.price_minor, label, tiers)
+            (product.price_minor, label, product.wholesale_price_minor)
         };
 
         match self
@@ -296,15 +262,15 @@ impl State {
                     name: product.name.clone(),
                     qty: 1,
                     unit_minor,
+                    retail_minor: unit_minor,
+                    wholesale_minor,
                     unit_factor,
                     unit_label,
-                    tiers,
-                    tier_qty: None,
                     wholesale: self.customer_mode == CustomerMode::Wholesale,
                 };
-                // A wholesale line is not priced by its count, and the line is
-                // born at one unit, so the shelf price it was built with is not
-                // the price it charges.
+                // A line born while wholesale is on must charge the wholesale
+                // price from the first unit, not the shelf price it was built
+                // with.
                 line.reprice();
                 self.cart.push(line);
             }
@@ -436,10 +402,10 @@ impl State {
 
     /// The rate taken off this basket, in basis points.
     ///
-    /// A wholesale basket is priced by the ladder, which already gives the
-    /// customer the shop's floor; stacking the regular-customer rate on top
-    /// would discount the same sale twice. So the rate is suppressed there, and
-    /// the sell screen says so rather than silently charging more.
+    /// A wholesale basket is already priced at the shop's floor; stacking the
+    /// regular-customer rate on top would discount the same sale twice. So the
+    /// rate is suppressed there, and the sell screen says so rather than
+    /// silently charging more.
     pub fn effective_discount_bp(&self) -> i64 {
         if self.customer_mode == CustomerMode::Wholesale {
             return 0;

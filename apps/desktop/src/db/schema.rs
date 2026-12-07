@@ -662,6 +662,8 @@ pub const MIGRATIONS: &[Migration] = &[
         "#,
     },
     // Quantity breaks: the price of one loose unit once the line is long.
+    // Superseded by migration 2003, which folds the deepest rung into the
+    // product's single wholesale price; kept so old databases can upgrade.
     //
     // A break belongs to the product and starts at the quantity it names. The
     // shelf price stays `products.price_minor` and is the rung below the first
@@ -834,5 +836,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2002,
         name: "owing",
         sql: include_str!("../../migrations/2002_owing.sql"),
+    },
+    Migration {
+        version: 2003,
+        name: "wholesale_price",
+        sql: include_str!("../../migrations/2003_wholesale_price.sql"),
     },
 ];

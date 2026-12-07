@@ -75,7 +75,7 @@ fn medicine(state: &mut State, name: &str, price_minor: i64, barcode: &str, open
             pack_size: 20,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
     .expect("seed medicine");

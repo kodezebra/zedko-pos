@@ -30,7 +30,7 @@ use crate::db::{
     ExpiryBucket, Product, Purchase, PurchaseStatus, StockItem, StockKind, Supplier, WasteCause,
 };
 use crate::picker::ExportKind;
-use crate::state::{self, CustomerMode, MAX_PRICE_BREAKS, SellView, State, percent_text};
+use crate::state::{self, CustomerMode, SellView, State, percent_text};
 
 mod catalog;
 mod customers;

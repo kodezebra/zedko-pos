@@ -471,8 +471,8 @@ at 2,800, as a separate line on the same sale. Selling two boxes takes 200
 tablets off the shelf — stock is always counted in the base unit, never in
 boxes. A pack of **1** means no sealed pack: the pack price and pack barcode
 are ignored, and only loose units sell. A shop that sells only boxes sets
-**Sold as** to `box` and leaves **Units per pack** at 1. Quantity breaks apply
-to loose units only, because the pack price is already the bulk deal.
+**Sold as** to `box` and leaves **Units per pack** at 1. A wholesale price
+applies to loose units only, because the pack price is already the bulk deal.
 
 ### 6.10 Importing a product list
 

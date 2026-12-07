@@ -52,8 +52,8 @@ use ui_kit::tokens::Rgb;
 use ui_shell::egui;
 
 use crate::db::{
-    CategorySummary, Customer, PaymentLine, PriceTier, Product, SaleLine, SaleTerms, SalesLookup,
-    StockItem, Supplier,
+    CategorySummary, Customer, PaymentLine, Product, SaleLine, SaleTerms, SalesLookup, StockItem,
+    Supplier,
 };
 use crate::scan::{ScanAction, ScanEvent, ScanStatus};
 use crate::settings::{ReceiptDetails, Settings};
@@ -100,7 +100,7 @@ pub enum Field {
     PackBarcode,
     Sku,
     PackSize,
-    Break,
+    WholesalePrice,
     ShelfLife,
     Warn,
     Target,

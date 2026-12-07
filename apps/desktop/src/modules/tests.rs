@@ -212,7 +212,7 @@ fn product(id: i64, name: &str, barcode: Option<&str>) -> Product {
         pack_price_minor: None,
         pack_barcode: None,
         cost_milli: None,
-        tiers: Vec::new(),
+        wholesale_price_minor: None,
     }
 }
 
@@ -596,7 +596,7 @@ fn the_page_bar_fits_its_search_and_its_actions_on_one_row() {
 #[test]
 fn product_form_summaries_show_only_what_is_set() {
     assert_eq!(pack_summary("1", "", "", ""), "Loose only");
-    assert_eq!(break_summary(0), "None");
+    assert_eq!(wholesale_summary(""), "None");
     assert_eq!(expiry_summary(false, false, ""), "Needs Inventory tracking");
 }
 
@@ -610,8 +610,7 @@ fn product_form_summaries_describe_hidden_details() {
         pack_summary("12", "", "box-1", "unit-1"),
         "Pack of 12 · 2 barcodes"
     );
-    assert_eq!(break_summary(1), "1 break");
-    assert_eq!(break_summary(3), "3 breaks");
+    assert_eq!(wholesale_summary(" 450 "), "450");
     assert_eq!(expiry_summary(true, false, ""), "Undated stock");
     assert_eq!(expiry_summary(true, true, ""), "Dates every delivery");
     assert_eq!(
