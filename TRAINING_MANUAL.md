@@ -458,7 +458,7 @@ Pressing **Complete sale** writes the sale, takes the stock out, empties the car
 
 - The **Change** you read before completing is what you hand over.
 - The slip is kept on the sale: `F2` **Transactions** → open the sale, which shows lines, amount paid, method and change.
-- **Print A4** sends that slip to the computer's printer. When no printer is configured it opens the PDF in the viewer, where you choose **Print**. **Open PDF** only shows the file. The **Print A4** button in the Transactions toolbar prints the list currently on screen.
+- **Print A4** sends that slip to the computer's printer. When no printer is configured it opens the PDF in the viewer, where you choose **Print**. **Preview PDF** only shows the file, without printing. The **Print A4** button in the Transactions toolbar prints the list currently on screen.
 - A credit sale carries a marked **CREDIT SALE** block with what has been settled and what is still owed. On a reprint the balance is the balance *as of printing*, not the balance on the sale date.
 
 **If the queue is long:** the cart is already empty after a sale, so `Enter` on the scanner's next barcode starts the next sale. No keypress is needed to "start a new sale".
