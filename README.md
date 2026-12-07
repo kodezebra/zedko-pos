@@ -166,15 +166,33 @@ and how to read the dashboard — see [USER_GUIDE.md](USER_GUIDE.md).
 To train someone new, use [TRAINING_MANUAL.md](TRAINING_MANUAL.md): the same
 material as a four-lesson course with practice scenarios and a sign-off sheet.
 
-## Running it
+## Installing it
 
-Today it is started from a terminal, on a Linux desktop:
+Download the file for your computer from the
+[latest release](https://github.com/kodezebra/zedko-pos/releases/latest) and
+check it against `SHA256SUMS.txt` on the same page.
 
-```bash
-cargo run -p desktop
-```
+| Computer | File | What to do |
+|---|---|---|
+| Debian / Ubuntu 22.04+ | `zedko-pos-<version>-linux.deb` | `sudo dpkg -i zedko-pos-<version>-linux.deb` |
+| Fedora / RHEL | `zedko-pos-<version>-linux.rpm` | `sudo rpm -i zedko-pos-<version>-linux.rpm` |
+| Other Linux (glibc 2.35+) | `zedko-pos-<version>-linux.tar.gz` | Extract and run the `zedko-pos` binary inside; the archive also has a desktop entry and icon |
+| Windows | `zedko-pos-<version>-windows-setup.exe` | Run the installer; it adds a Start menu entry, with an optional desktop shortcut |
+| Windows, portable | `zedko-pos-<version>-windows.zip` | Unzip and run `zedko-pos.exe` |
 
-There is no installer yet. A release build is published as a Linux tarball on
-the GitHub releases page, with the companion phone app beside it as
-`zedko-companion-*.apk`. If you are working on the code, see
-[DEVELOPMENT.md](DEVELOPMENT.md).
+The Android phone scanner is a separate app, `zedko-companion-<version>.apk`,
+on the same release page.
+
+The first launch sets up the till: owner password, one-time recovery code,
+currency, shop name, staff and products. See [USER_GUIDE.md](USER_GUIDE.md),
+"First day". Activation codes are issued through the
+[project site](https://kodezebra.github.io/zedko-pos/#get-it); paste yours in
+**Settings → License**. If a server address came with the code, enter it there
+too.
+
+Everything is stored on the computer in `~/.local/share/pos/pos.db` on Linux;
+close the app and copy that file to back it up. The app checks for new releases
+once a day and offers a download link, but installing the update is manual.
+
+Working on the code? See [DEVELOPMENT.md](DEVELOPMENT.md) for the build and
+release commands, including `cargo run -p desktop`.
