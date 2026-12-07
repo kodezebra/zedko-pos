@@ -43,7 +43,10 @@ pub mod labels {
 }
 
 /// Height of an action that carries a whole screen or dialog.
-const MAIN: f32 = 44.0;
+///
+/// Public so a screen can reserve this much space for a footer row without
+/// guessing a number that drifts from the buttons it sits beside.
+pub const MAIN: f32 = 44.0;
 /// Height of an action inside a list row, a field row, or a settings card.
 const COMPACT: f32 = 36.0;
 

@@ -161,6 +161,18 @@ fn order_panel(ui: &mut egui::Ui, state: &mut State, summary: &CartSummary) -> b
     undo
 }
 
+/// Height of the full-width primary action on the payment screen.
+///
+/// A till is used standing up; this is a touch floor, not a density setting.
+const PAY_BUTTON_HEIGHT: f32 = 52.0;
+
+/// Space held back at the foot of the payment form for the one primary action
+/// and its return row. Everything above this strip scrolls, so cash chips, a
+/// credit note or an error cannot push the action off a short window.
+fn pay_footer_height() -> f32 {
+    SPACING.sm + PAY_BUTTON_HEIGHT + crate::actions::MAIN
+}
+
 /// The amount, the method, and the action — the part the cashier actually
 /// operates. Kept as its own function so the screen can put it in a column.
 fn payment_form(ui: &mut egui::Ui, state: &mut State, summary: &CartSummary) {
@@ -184,20 +196,19 @@ fn payment_form(ui: &mut egui::Ui, state: &mut State, summary: &CartSummary) {
     let credit_owed = state.credit_outstanding_minor();
     let has_customer = state.customer.is_some();
 
-    ui.label(components::semibold("Take payment").size(TYPE.heading));
-    ui.add_space(SPACING.md);
-
-    // Everything below draws the form; the keys are routed by `shell`, so a
-    // focused field and a bare counter top behave the same.
-    let Some(payment) = state.payment.as_mut() else {
-        return;
-    };
-
-    // The frame that opened the panel still has the keystroke that opened it —
+    // The frame that opened the screen still has the keystroke that opened it —
     // Enter or Ctrl+Enter — in its input, and Enter here means "complete the
     // sale". A guard on the focus flag keeps that keystroke from selling the
     // basket the cashier only meant to start paying.
-    let opening = payment.focus;
+    let opening = state.payment.as_ref().is_some_and(|payment| payment.focus);
+    let credit_blocked = state.payment.as_ref().is_some_and(|payment| {
+        payment.is_on_credit && credit_headroom.is_some_and(|headroom| remaining_minor > headroom)
+    });
+
+    let full = ui.available_rect_before_wrap();
+    let footer_top = (full.max.y - pay_footer_height()).max(full.min.y);
+    let fields_rect = egui::Rect::from_min_max(full.min, egui::pos2(full.max.x, footer_top));
+    let footer_rect = egui::Rect::from_min_max(egui::pos2(full.min.x, footer_top), full.max);
 
     let palette = theme::current(ui.ctx());
     let success = egui::Color32::from(palette.success);
@@ -205,336 +216,378 @@ fn payment_form(ui: &mut egui::Ui, state: &mut State, summary: &CartSummary) {
     let mut add = false;
     let mut close = false;
     let mut field_submitted = false;
+    let mut settles = false;
 
-    // The number the cashier reads before anything else. On a split sale it is
-    // the balance, not the original total; the full total stays on the right.
-    components::caption(
-        ui,
-        if paid_minor > 0 {
-            "Remaining to pay"
-        } else {
-            "To pay"
-        },
-    );
-    ui.label(
-        egui::RichText::new(&remaining)
-            .size(TYPE.total * 1.4)
-            .family(theme::semibold())
-            .color(egui::Color32::from(palette.accent_ink())),
-    );
-    ui.add_space(SPACING.md);
+    // Everything except the action scrolls. The keys are still routed by
+    // `shell`, so a focused field and a bare counter top behave the same.
+    {
+        let mut fields = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(fields_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        egui::ScrollArea::vertical()
+            .max_height(fields_rect.height())
+            .show(&mut fields, |ui| {
+                ui.label(components::semibold("Take payment").size(TYPE.heading));
+                ui.add_space(SPACING.md);
 
-    // The method is a choice only when there is more than one; the row reads
-    // left to right in the order the shop takes money.
-    components::field_label(ui, "Method");
-    ui.add_space(SPACING.xs);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(SPACING.xs, SPACING.xs);
-        for (key, label) in state::PAYMENT_METHODS {
-            let selected = payment.method.eq_ignore_ascii_case(key);
-            let text = if selected {
-                egui::RichText::new(*label)
-                    .size(TYPE.small)
-                    .family(theme::semibold())
-                    .color(palette.accent_text)
-            } else {
-                egui::RichText::new(*label)
-                    .size(TYPE.small)
-                    .family(theme::semibold())
-            };
-            let mut button = egui::Button::new(text).min_size(egui::vec2(0.0, 36.0));
-            if selected {
-                button = button.fill(palette.accent).stroke(egui::Stroke::NONE);
-            }
-            if ui.add(button).clicked() && !selected {
-                // Keep what was typed. Tapping the wrong method and tapping back
-                // used to wipe the amount and the reference, which is exactly
-                // the kind of small slip that costs a sale at a busy counter.
-                payment.method = (*key).to_owned();
-                payment.error = None;
-                // Hand the keyboard back to the amount: the next thing the
-                // cashier does is type or tap a note.
-                payment.focus = true;
-            }
-        }
-    });
+                // Everything below draws the form.
+                let Some(payment) = state.payment.as_mut() else {
+                    return;
+                };
 
-    let is_cash = payment.method.eq_ignore_ascii_case("cash");
-    ui.add_space(SPACING.sm);
+                // The number the cashier reads before anything else. On a split sale it is
+                // the balance, not the original total; the full total stays on the right.
+                components::caption(
+                    ui,
+                    if paid_minor > 0 {
+                        "Remaining to pay"
+                    } else {
+                        "To pay"
+                    },
+                );
+                ui.label(
+                    egui::RichText::new(&remaining)
+                        .size(TYPE.total * 1.4)
+                        .family(theme::semibold())
+                        .color(egui::Color32::from(palette.accent_ink())),
+                );
+                ui.add_space(SPACING.md);
 
-    // Sold-on-credit toggle: when checked, zero tenders are allowed and the
-    // sale is recorded with whatever cash was actually received (may be zero).
-    // A walk-in has nobody to bill later, so credit is not offered to one.
-    ui.add_enabled_ui(has_customer, |ui| {
-        ui.checkbox(&mut payment.is_on_credit, "Sold on credit")
-            .on_hover_text(if has_customer {
-                "Customer takes goods now, pays later. Zero tenders allowed."
-            } else {
-                "Select a customer before selling on credit"
-            });
-    });
-
-    let credit_blocked =
-        payment.is_on_credit && credit_headroom.is_some_and(|headroom| remaining_minor > headroom);
-    if payment.is_on_credit {
-        ui.add_space(SPACING.xs);
-        ui.horizontal(|ui| {
-            components::field_label(ui, "Terms");
-            egui::ComboBox::from_id_salt("credit-terms")
-                .selected_text(crate::db::terms_label(&payment.terms))
-                .show_ui(ui, |ui| {
-                    for (key, label) in crate::db::CREDIT_TERMS {
-                        ui.selectable_value(&mut payment.terms, (*key).to_owned(), *label);
+                // The method is a choice only when there is more than one; the row reads
+                // left to right in the order the shop takes money.
+                components::field_label(ui, "Method");
+                ui.add_space(SPACING.xs);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(SPACING.xs, SPACING.xs);
+                    for (key, label) in state::PAYMENT_METHODS {
+                        let selected = payment.method.eq_ignore_ascii_case(key);
+                        let text = if selected {
+                            egui::RichText::new(*label)
+                                .size(TYPE.small)
+                                .family(theme::semibold())
+                                .color(palette.accent_text)
+                        } else {
+                            egui::RichText::new(*label)
+                                .size(TYPE.small)
+                                .family(theme::semibold())
+                        };
+                        let mut button = egui::Button::new(text).min_size(egui::vec2(0.0, 36.0));
+                        if selected {
+                            button = button.fill(palette.accent).stroke(egui::Stroke::NONE);
+                        }
+                        if ui.add(button).clicked() && !selected {
+                            // Keep what was typed. Tapping the wrong method and tapping back
+                            // used to wipe the amount and the reference, which is exactly
+                            // the kind of small slip that costs a sale at a busy counter.
+                            payment.method = (*key).to_owned();
+                            payment.error = None;
+                            // Hand the keyboard back to the amount: the next thing the
+                            // cashier does is type or tap a note.
+                            payment.focus = true;
+                        }
                     }
                 });
-        });
-        let available = credit_headroom.unwrap_or(0).max(0);
-        components::caption(
-            ui,
-            &format!(
-                "{} owed already · {} credit available",
-                Money::new(credit_owed, currency).format(),
-                Money::new(available, currency).format()
-            ),
-        );
-        if credit_blocked {
-            let over = remaining_minor.saturating_sub(available);
-            ui.label(
-                egui::RichText::new(format!(
-                    "Over this customer's credit limit by {}.",
-                    Money::new(over, currency).format()
-                ))
-                .size(TYPE.small)
-                .color(danger),
-            );
-        }
-    }
 
-    components::field_label(ui, if is_cash { "Cash received" } else { "Amount" });
-    ui.add_space(SPACING.xs);
+                let is_cash = payment.method.eq_ignore_ascii_case("cash");
+                ui.add_space(SPACING.sm);
 
-    let mut edited = false;
-    let amount_hint = crate::state::plain_amount(remaining_minor, currency);
-    let field = crate::modules::prefixed_field(
-        ui,
-        &mut payment.tendered,
-        currency.code(),
-        &amount_hint,
-        ui.available_width(),
-    );
-    if payment.focus {
-        field.request_focus();
-        payment.focus = false;
-    }
-    if field.changed() {
-        edited = true;
-    }
-    if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        field_submitted = true;
-    }
+                // Sold-on-credit toggle: when checked, zero tenders are allowed and the
+                // sale is recorded with whatever cash was actually received (may be zero).
+                // A walk-in has nobody to bill later, so credit is not offered to one.
+                ui.add_enabled_ui(has_customer, |ui| {
+                    ui.checkbox(&mut payment.is_on_credit, "Sold on credit")
+                        .on_hover_text(if has_customer {
+                            "Customer takes goods now, pays later. Zero tenders allowed."
+                        } else {
+                            "Select a customer before selling on credit"
+                        });
+                });
 
-    if is_cash {
-        // Exact first, then the notes that can actually cover the balance. A
-        // chip smaller than what is left can only make the drawer come up
-        // short, so it is not offered.
-        ui.add_space(SPACING.xs);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(SPACING.xs, SPACING.xs);
-            if remaining_minor > 0 {
-                for &amount in &quick_amounts(currency, remaining_minor) {
-                    let exact_amount = amount == remaining_minor;
-                    let label = if exact_amount {
-                        "Exact".to_owned()
-                    } else {
-                        Money::new(amount, currency).format()
-                    };
-                    let btn = egui::Button::new(
-                        egui::RichText::new(&label)
+                if payment.is_on_credit {
+                    ui.add_space(SPACING.xs);
+                    ui.horizontal(|ui| {
+                        components::field_label(ui, "Terms");
+                        egui::ComboBox::from_id_salt("credit-terms")
+                            .selected_text(crate::db::terms_label(&payment.terms))
+                            .show_ui(ui, |ui| {
+                                for (key, label) in crate::db::CREDIT_TERMS {
+                                    ui.selectable_value(
+                                        &mut payment.terms,
+                                        (*key).to_owned(),
+                                        *label,
+                                    );
+                                }
+                            });
+                    });
+                    let available = credit_headroom.unwrap_or(0).max(0);
+                    components::caption(
+                        ui,
+                        &format!(
+                            "{} owed already · {} credit available",
+                            Money::new(credit_owed, currency).format(),
+                            Money::new(available, currency).format()
+                        ),
+                    );
+                    if credit_blocked {
+                        let over = remaining_minor.saturating_sub(available);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Over this customer's credit limit by {}.",
+                                Money::new(over, currency).format()
+                            ))
                             .size(TYPE.small)
-                            .family(theme::semibold()),
-                    )
-                    .min_size(egui::vec2(0.0, 44.0));
-
-                    let hint = if exact_amount {
-                        format!("Tender the exact {remaining}")
-                    } else {
-                        format!("Tender {label}")
-                    };
-                    if ui.add(btn).on_hover_text(hint).clicked() {
-                        apply_denomination(payment, amount, remaining_minor, currency);
-                        edited = true;
-                        // Hand the keyboard back to the amount: the next thing a
-                        // cashier does is type, not click again.
-                        field.request_focus();
+                            .color(danger),
+                        );
                     }
                 }
-            }
-        });
-    } else {
-        // Mobile money is recorded, not processed. The sentence is on screen
-        // because the till cannot check the network, and the cashier is the
-        // one holding the customer's confirmation.
-        ui.add_space(SPACING.sm);
-        components::caption(ui, "Record only — confirm the customer's phone, then add.");
-        ui.add_space(SPACING.xs);
-        let reference = crate::modules::text_field(
-            ui,
-            &mut payment.reference,
-            "Transaction ID (optional)",
-            ui.available_width(),
-        );
-        if reference.changed() {
-            edited = true;
-        }
-        if reference.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-            field_submitted = true;
-        }
-    }
 
-    // An even split is the common case behind a split tender: two or three
-    // people paying one share each. The chip fills the amount field with one
-    // share whatever the method; Add still records it, so the cashier sees
-    // every tender and a mobile share stays exact.
-    ui.add_space(SPACING.xs);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(SPACING.xs, SPACING.xs);
-        components::caption(ui, "Split evenly");
-        for parts in 2..=4 {
-            let share = split_share(due_minor, remaining_minor, parts);
-            if share <= 0 {
-                continue;
-            }
-            let btn = egui::Button::new(
-                egui::RichText::new(parts.to_string())
-                    .size(TYPE.small)
-                    .family(theme::semibold()),
-            )
-            .min_size(egui::vec2(34.0, 30.0));
-            if ui
-                .add(btn)
-                .on_hover_text(format!(
-                    "Set this payment to one of {parts} shares ({})",
-                    Money::new(share, currency).format()
-                ))
-                .clicked()
-            {
-                payment.tendered = crate::state::plain_amount(share, currency);
-                payment.error = None;
-                edited = true;
-                field.request_focus();
-            }
-        }
-    });
+                components::field_label(ui, if is_cash { "Cash received" } else { "Amount" });
+                ui.add_space(SPACING.xs);
 
-    // An error about the previous attempt is not about the new one.
-    if edited {
-        payment.error = None;
-    }
-
-    // The change updates as the cashier types: it is the number they read out,
-    // and waiting for Complete to show it invites a second count. A non-cash
-    // tender is exact, so it has no short or change line to draw.
-    let tendered = if payment.tendered.trim().is_empty() {
-        Some(remaining_minor)
-    } else {
-        Money::parse(payment.tendered.trim(), currency)
-            .ok()
-            .map(|amount| amount.minor())
-    };
-
-    if is_cash {
-        ui.add_space(SPACING.xs);
-        match tendered {
-            Some(tendered) if tendered < remaining_minor => {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Short by {}",
-                        Money::new(remaining_minor - tendered, currency).format()
-                    ))
-                    .size(TYPE.small)
-                    .color(danger),
+                let mut edited = false;
+                let amount_hint = crate::state::plain_amount(remaining_minor, currency);
+                let field = crate::modules::prefixed_field(
+                    ui,
+                    &mut payment.tendered,
+                    currency.code(),
+                    &amount_hint,
+                    ui.available_width(),
                 );
-            }
-            Some(tendered) => change_row(
-                ui,
-                &Money::new(tendered - remaining_minor, currency).format(),
-                success,
-            ),
-            // Mid-typing text that is not yet an amount is not an error.
-            None => {
-                ui.label(egui::RichText::new(" ").size(TYPE.small));
-            }
-        }
+                if payment.focus {
+                    field.request_focus();
+                    payment.focus = false;
+                }
+                if field.changed() {
+                    edited = true;
+                }
+                if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    field_submitted = true;
+                }
+
+                if is_cash {
+                    // Exact first, then the notes that can actually cover the balance. A
+                    // chip smaller than what is left can only make the drawer come up
+                    // short, so it is not offered.
+                    ui.add_space(SPACING.xs);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(SPACING.xs, SPACING.xs);
+                        if remaining_minor > 0 {
+                            for &amount in &quick_amounts(currency, remaining_minor) {
+                                let exact_amount = amount == remaining_minor;
+                                let label = if exact_amount {
+                                    "Exact".to_owned()
+                                } else {
+                                    Money::new(amount, currency).format()
+                                };
+                                let btn = egui::Button::new(
+                                    egui::RichText::new(&label)
+                                        .size(TYPE.small)
+                                        .family(theme::semibold()),
+                                )
+                                .min_size(egui::vec2(0.0, 44.0));
+
+                                let hint = if exact_amount {
+                                    format!("Tender the exact {remaining}")
+                                } else {
+                                    format!("Tender {label}")
+                                };
+                                if ui.add(btn).on_hover_text(hint).clicked() {
+                                    apply_denomination(payment, amount, remaining_minor, currency);
+                                    edited = true;
+                                    // Hand the keyboard back to the amount: the next thing a
+                                    // cashier does is type, not click again.
+                                    field.request_focus();
+                                }
+                            }
+                        }
+                    });
+                } else {
+                    // Mobile money is recorded, not processed. The sentence is on screen
+                    // because the till cannot check the network, and the cashier is the
+                    // one holding the customer's confirmation.
+                    ui.add_space(SPACING.sm);
+                    components::caption(
+                        ui,
+                        "Record only — confirm the customer's phone, then add.",
+                    );
+                    ui.add_space(SPACING.xs);
+                    let reference = crate::modules::text_field(
+                        ui,
+                        &mut payment.reference,
+                        "Transaction ID (optional)",
+                        ui.available_width(),
+                    );
+                    if reference.changed() {
+                        edited = true;
+                    }
+                    if reference.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        field_submitted = true;
+                    }
+                }
+
+                // An even split is the common case behind a split tender: two or three
+                // people paying one share each. The chip fills the amount field with one
+                // share whatever the method; Add still records it, so the cashier sees
+                // every tender and a mobile share stays exact.
+                ui.add_space(SPACING.xs);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(SPACING.xs, SPACING.xs);
+                    components::caption(ui, "Split evenly");
+                    for parts in 2..=4 {
+                        let share = split_share(due_minor, remaining_minor, parts);
+                        if share <= 0 {
+                            continue;
+                        }
+                        let btn = egui::Button::new(
+                            egui::RichText::new(parts.to_string())
+                                .size(TYPE.small)
+                                .family(theme::semibold()),
+                        )
+                        .min_size(egui::vec2(34.0, 30.0));
+                        if ui
+                            .add(btn)
+                            .on_hover_text(format!(
+                                "Set this payment to one of {parts} shares ({})",
+                                Money::new(share, currency).format()
+                            ))
+                            .clicked()
+                        {
+                            payment.tendered = crate::state::plain_amount(share, currency);
+                            payment.error = None;
+                            edited = true;
+                            field.request_focus();
+                        }
+                    }
+                });
+
+                // An error about the previous attempt is not about the new one.
+                if edited {
+                    payment.error = None;
+                }
+
+                // The change updates as the cashier types: it is the number they read out,
+                // and waiting for Complete to show it invites a second count. A non-cash
+                // tender is exact, so it has no short or change line to draw.
+                let tendered = if payment.tendered.trim().is_empty() {
+                    Some(remaining_minor)
+                } else {
+                    Money::parse(payment.tendered.trim(), currency)
+                        .ok()
+                        .map(|amount| amount.minor())
+                };
+
+                if is_cash {
+                    ui.add_space(SPACING.xs);
+                    match tendered {
+                        Some(tendered) if tendered < remaining_minor => {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Short by {}",
+                                    Money::new(remaining_minor - tendered, currency).format()
+                                ))
+                                .size(TYPE.small)
+                                .color(danger),
+                            );
+                        }
+                        Some(tendered) => change_row(
+                            ui,
+                            &Money::new(tendered - remaining_minor, currency).format(),
+                            success,
+                        ),
+                        // Mid-typing text that is not yet an amount is not an error.
+                        None => {
+                            ui.label(egui::RichText::new(" ").size(TYPE.small));
+                        }
+                    }
+                }
+
+                if let Some(error) = &payment.error {
+                    ui.add_space(SPACING.xs);
+                    ui.label(
+                        egui::RichText::new(error)
+                            .size(TYPE.small)
+                            .color(ui.visuals().error_fg_color),
+                    );
+                }
+
+                settles = match tendered {
+                    Some(amount) if is_cash => amount >= remaining_minor,
+                    Some(amount) => amount == remaining_minor,
+                    None => false,
+                };
+            });
     }
 
-    if let Some(error) = &payment.error {
-        ui.add_space(SPACING.xs);
-        ui.label(
-            egui::RichText::new(error)
-                .size(TYPE.small)
-                .color(ui.visuals().error_fg_color),
+    // The action is drawn last, in its own strip at the foot of the column.
+    // Its height was reserved before the fields were laid out, so no amount
+    // of cash detail, credit note or error can push it off a short window.
+    {
+        let mut footer = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(footer_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-    }
+        footer.add_space(SPACING.sm);
 
-    let settles = match tendered {
-        Some(amount) if is_cash => amount >= remaining_minor,
-        Some(amount) => amount == remaining_minor,
-        None => false,
-    };
-
-    ui.add_space(SPACING.sm);
-    // On credit the goods go out whatever was handed over, so the button is
-    // always the finishing one — even when the amount is a part-payment.
-    let label = if settles || (payment.is_on_credit && !credit_blocked) {
-        "Complete sale"
-    } else {
-        "Add payment"
-    };
-    let complete_btn = ui.add_sized(
-        [ui.available_width(), 52.0],
-        egui::Button::new(
-            egui::RichText::new(label)
-                .size(TYPE.button)
-                .family(theme::semibold())
-                .color(palette.accent_text),
-        )
-        .fill(palette.accent)
-        .stroke(egui::Stroke::NONE)
-        .corner_radius(egui::CornerRadius::same(ui_kit::tokens::RADII.sm as u8)),
-    );
-    if complete_btn.clicked() {
-        if credit_blocked {
-            payment.error = Some(format!(
-                "Over this customer's credit limit by {}.",
-                Money::new(
-                    remaining_minor.saturating_sub(credit_headroom.unwrap_or(0)),
-                    currency
+        if let Some(payment) = state.payment.as_mut() {
+            // On credit the goods go out whatever was handed over, so the
+            // button is always the finishing one — even for a part-payment.
+            let label = if settles || (payment.is_on_credit && !credit_blocked) {
+                "Complete sale"
+            } else {
+                "Add payment"
+            };
+            let width = footer.available_width();
+            let complete_btn = footer.add_sized(
+                [width, PAY_BUTTON_HEIGHT],
+                egui::Button::new(
+                    egui::RichText::new(label)
+                        .size(TYPE.button)
+                        .family(theme::semibold())
+                        .color(palette.accent_text),
                 )
-                .format()
-            ));
-        } else {
-            add = true;
-        }
-    }
+                .fill(palette.accent)
+                .stroke(egui::Stroke::NONE)
+                .corner_radius(egui::CornerRadius::same(ui_kit::tokens::RADII.sm as u8)),
+            );
+            if complete_btn.clicked() {
+                if credit_blocked {
+                    payment.error = Some(format!(
+                        "Over this customer's credit limit by {}.",
+                        Money::new(
+                            remaining_minor.saturating_sub(credit_headroom.unwrap_or(0)),
+                            currency
+                        )
+                        .format()
+                    ));
+                } else {
+                    add = true;
+                }
+            }
 
-    // "Cancel" would read as cancelling the sale. The basket is intact; this
-    // only returns to it. Same row as the key hint, because the two are the
-    // same thought: nothing here is committed until the sale writes.
-    ui.horizontal(|ui| {
-        if actions::quiet(ui, "Back to cart")
-            .on_hover_text("Escape")
-            .clicked()
-        {
-            close = true;
-        }
-        // The hint gives way to an error rather than stacking under it: the
-        // panel is the cart's footer and has a fixed height to stay inside.
-        if payment.error.is_none() {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                components::caption(ui, "Enter adds · Esc back");
+            // "Cancel" would read as cancelling the sale. The basket is
+            // intact; this only returns to it. Same row as the key hint,
+            // because the two are the same thought: nothing here is
+            // committed until the sale writes.
+            footer.horizontal(|ui| {
+                if actions::quiet(ui, "Back to cart")
+                    .on_hover_text("Escape")
+                    .clicked()
+                {
+                    close = true;
+                }
+                // The hint gives way to an error rather than stacking under
+                // it: both live in the fixed footer strip.
+                if payment.error.is_none() {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        components::caption(ui, "Enter adds · Esc back");
+                    });
+                }
             });
         }
-    });
+    }
 
     if ((!opening && ui.input(|i| i.key_pressed(egui::Key::Enter))) || field_submitted)
         && !credit_blocked
