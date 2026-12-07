@@ -48,6 +48,17 @@ pub(super) fn purchase_header(ui: &mut egui::Ui) {
     components::divider(ui);
 }
 
+/// Money still due: red while it is owed, muted once the trip is paid up.
+fn owed_caption(ui: &mut egui::Ui, text: impl Into<String>, owed: bool) {
+    let text = egui::RichText::new(text).size(TYPE.small);
+    let text = if owed {
+        text.color(egui::Color32::from(theme::current(ui.ctx()).danger))
+    } else {
+        text
+    };
+    ui.label(text);
+}
+
 /// One trip: what it is and where it stands, with the one action at the edge.
 pub(super) fn purchase_row(
     ui: &mut egui::Ui,
@@ -100,9 +111,10 @@ pub(super) fn purchase_row(
                 components::caption(ui, &shown);
             }
             if owed_minor > 0 && purchase.status == PurchaseStatus::Received {
-                components::caption(
+                owed_caption(
                     ui,
-                    &format!("owes {}", Money::new(owed_minor, currency).format()),
+                    format!("owes {}", Money::new(owed_minor, currency).format()),
+                    true,
                 );
             }
             let color = if purchase.status == PurchaseStatus::Received {
@@ -694,17 +706,31 @@ pub(super) fn purchase_received_page(ui: &mut egui::Ui, state: &mut State) {
                 components::caption(ui, "No lines on this trip.");
             } else {
                 components::divider(ui);
+                egui::containers::Sides::new()
+                    .height(20.0)
+                    .shrink_left()
+                    .show(
+                        ui,
+                        |ui| components::table_header(ui, "Product"),
+                        |ui| components::table_header(ui, "Unit cost"),
+                    );
+                components::divider(ui);
                 for line in &detail.lines {
+                    let margin = receive_margin(state, line);
+                    let extra_lines =
+                        usize::from(margin.is_some()) + usize::from(line.expires_on.is_some());
+                    let height = 44.0 + 18.0 * extra_lines as f32;
                     egui::containers::Sides::new()
-                        .height(44.0)
+                        .height(height)
                         .shrink_left()
+                        .truncate()
                         .show(
                             ui,
                             |ui| {
                                 ui.vertical(|ui| {
                                     ui.label(components::semibold(&line.name).size(TYPE.body));
                                     components::caption(ui, &bought_label(line));
-                                    if let Some(money_line) = receive_margin(state, line) {
+                                    if let Some(money_line) = margin {
                                         components::caption(ui, &money_line);
                                     }
                                     if let Some(date) = line.expires_on.as_deref() {
@@ -749,9 +775,10 @@ pub(super) fn purchase_received_page(ui: &mut egui::Ui, state: &mut State) {
                     },
                 );
             }
-            components::caption(
+            owed_caption(
                 ui,
-                &format!("Still owed: {}", Money::new(owed_minor, currency).format()),
+                format!("Still owed: {}", Money::new(owed_minor, currency).format()),
+                owed_minor > 0,
             );
             if owed_minor > 0 && actions::toolbar(ui, "Record supplier payment").clicked() {
                 pay_for = Some(purchase_id);
@@ -763,7 +790,7 @@ pub(super) fn purchase_received_page(ui: &mut egui::Ui, state: &mut State) {
                 ui.add_space(SPACING.sm);
                 components::field_label(ui, "Payments made");
                 for payment in &history {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         components::caption(ui, &payment.created_at);
                         components::caption(
                             ui,
@@ -809,12 +836,13 @@ pub fn supplier_payment_modal(ctx: &egui::Context, state: &mut State) {
             return;
         };
         components::caption(ui, &draft.trip);
-        components::caption(
+        owed_caption(
             ui,
-            &format!(
+            format!(
                 "Still owed: {}",
                 Money::new(draft.owed_minor, currency).format()
             ),
+            draft.owed_minor > 0,
         );
         ui.add_space(SPACING.sm);
 
