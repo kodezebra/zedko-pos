@@ -34,7 +34,7 @@ impl Route {
 /// Send `path` to the computer's printing path.
 ///
 /// A machine with no printer still gets a useful result: the PDF opens in the
-/// same viewer the Open PDF action uses, and the operator can print it from
+/// same viewer the Preview PDF action uses, and the operator can print it from
 /// there. Only a failure to start *both* paths is an error, and it is reported
 /// in words the cashier can act on rather than hidden in a shell window.
 pub fn print_pdf(path: &Path) -> io::Result<Route> {
@@ -84,8 +84,8 @@ fn command_succeeded(mut command: Command) -> bool {
         .unwrap_or(false)
 }
 
-/// Open the PDF through the same function as the Open PDF action, so a printer
-/// that is absent cannot leave the cashier with a different result.
+/// Open the PDF through the same function as the Preview PDF action, so a
+/// printer that is absent cannot leave the cashier with a different result.
 fn open_viewer(path: &Path) -> io::Result<Route> {
     crate::print::receipt::open_in_viewer(path)
         .map(|()| Route::Viewer)

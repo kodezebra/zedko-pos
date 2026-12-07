@@ -108,7 +108,9 @@ pub fn sale_detail_modal(ctx: &egui::Context, state: &mut State) {
                 close = true;
             }
             if actions::secondary(ui, "Print A4")
-                .on_hover_text("Send this A4 receipt to the printer, or open it in the PDF viewer")
+                .on_hover_text(
+                    "Print this A4 receipt, or open it in the PDF viewer when no printer is found",
+                )
                 .clicked()
             {
                 next_notice = Some(
@@ -120,8 +122,8 @@ pub fn sale_detail_modal(ctx: &egui::Context, state: &mut State) {
                     },
                 );
             }
-            if actions::secondary(ui, "Open PDF")
-                .on_hover_text("Open this receipt in the computer's PDF viewer")
+            if actions::secondary(ui, "Preview PDF")
+                .on_hover_text("View this receipt in the PDF viewer without printing it")
                 .clicked()
             {
                 next_notice = Some(match crate::print::receipt::preview_pdf(detail, &pdf) {

@@ -228,7 +228,7 @@ This is the whole counter flow, from idle till to done.
      is kept on the sale.
 9. Open **Transactions** (`F2`) → the sale whenever you need the slip again — lines,
    amount paid, method, change. **Print A4** sends that slip to the printer, or
-   opens it in the computer's PDF viewer when no printer is set up; **Open PDF**
+   opens it in the computer's PDF viewer when no printer is set up; **Preview PDF**
    only shows the file. A credit sale always carries a marked credit block with
    what has been settled and what is still due.
 10. Questions mid-sale? The cart stays put — even if the till auto-locks after
@@ -778,8 +778,9 @@ and your "why is this always out of stock" list.
 **Transactions** (`F2`) lists every sale in the range (max 100), newest first. Tap a
 row for the receipt: shop name, sale number, time, cashier, lines with qty ×
 unit, rounding lines if any, total, amount paid, method, and change. **Print A4**
-puts that slip on paper; **Open PDF** shows the same page in the computer's
-viewer. The **Print A4** action in the toolbar prints the transactions currently
+puts that slip on paper, or opens it in the viewer when no printer is found;
+**Preview PDF** shows the same page in the computer's viewer without printing.
+The **Print A4** action in the toolbar prints the transactions currently
 listed, with the same window, scope and amounts. **Day**, **Regulars**,
 **Products** and **Suppliers** have the same action for their range, who owes
 the shop, the catalog on screen and what the shop owes.
