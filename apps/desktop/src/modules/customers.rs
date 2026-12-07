@@ -98,13 +98,24 @@ fn customers_card(ui: &mut egui::Ui, state: &mut State) {
                 .phone
                 .as_deref()
                 .filter(|phone| !phone.trim().is_empty());
-            let extra_lines = usize::from(phone.is_some())
-                + usize::from(owing.is_some())
-                + usize::from(owing.is_some_and(|balance| balance.overdue_minor > 0));
+            // Two lines only: the name, then everything worth knowing about the
+            // customer on one muted line (red when money is due).
+            let mut detail = phone.unwrap_or_default().to_owned();
+            if let Some(balance) = owing {
+                if !detail.is_empty() {
+                    detail.push_str(" · ");
+                }
+                let owed = money::Money::new(balance.outstanding_minor, state.currency);
+                detail.push_str(&format!("owes {}", owed.format()));
+                if balance.overdue_minor > 0 {
+                    let late = money::Money::new(balance.overdue_minor, state.currency);
+                    detail.push_str(&format!(" · {} overdue", late.format()));
+                }
+            }
             ui.horizontal(|ui| {
-                ui.set_min_height(44.0 + 16.0 * extra_lines as f32);
-                // Reserve the right edge for the rate and the two row actions,
-                // so a long name or phone number cannot push them off-screen.
+                ui.set_min_height(52.0);
+                // Reserve the right edge for the rate and the two icon actions,
+                // so a long name or detail line cannot push them off-screen.
                 const ACTIONS_WIDTH: f32 = 190.0;
                 let text_width = (ui.available_width() - ACTIONS_WIDTH).max(120.0);
                 ui.allocate_ui_with_layout(
@@ -112,27 +123,18 @@ fn customers_card(ui: &mut egui::Ui, state: &mut State) {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.label(components::semibold(&customer.name).size(TYPE.body));
-                        if let Some(phone) = phone {
-                            components::caption(ui, phone);
-                        }
-                        if let Some(balance) = owing {
-                            let owed = money::Money::new(balance.outstanding_minor, state.currency);
-                            ui.label(
-                                egui::RichText::new(format!("owes {}", owed.format()))
-                                    .size(TYPE.small)
-                                    .color(egui::Color32::from(theme::current(ui.ctx()).danger)),
-                            );
-                            if balance.overdue_minor > 0 {
-                                let late = money::Money::new(balance.overdue_minor, state.currency);
-                                ui.label(
-                                    egui::RichText::new(format!("{} overdue", late.format()))
-                                        .size(TYPE.small)
-                                        .color(egui::Color32::from(
-                                            theme::current(ui.ctx()).danger,
-                                        )),
-                                );
-                            }
-                        }
+                        let palette = theme::current(ui.ctx());
+                        let color = if owing.is_some() {
+                            palette.danger
+                        } else {
+                            palette.text_muted
+                        };
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&detail).size(TYPE.small).color(color),
+                            )
+                            .truncate(),
+                        );
                     },
                 );
 
@@ -142,10 +144,16 @@ fn customers_card(ui: &mut egui::Ui, state: &mut State) {
                     } else {
                         components::caption(ui, "no discount");
                     }
-                    if actions::toolbar_compact(ui, "Archive").clicked() {
+                    if components::icon_button(ui, archive_icon(), 44.0)
+                        .on_hover_text("Archive customer")
+                        .clicked()
+                    {
                         archive = Some(customer.id);
                     }
-                    if actions::toolbar_compact(ui, "Edit").clicked() {
+                    if components::icon_button(ui, edit_icon(), 44.0)
+                        .on_hover_text("Edit customer")
+                        .clicked()
+                    {
                         edit = Some(customer.clone());
                     }
                 });

@@ -462,6 +462,12 @@ pub(super) fn edit_icon() -> Icon {
     Icon::named("settings-2").unwrap_or(Icon::SETTINGS)
 }
 
+/// The archive glyph for a list row. A regular who stops coming is hidden,
+/// not deleted, so the icon says archive rather than bin.
+pub(super) fn archive_icon() -> Icon {
+    Icon::named("archive").unwrap_or(Icon::BOXES)
+}
+
 /// A dialog frame, with the same breathing room everywhere.
 ///
 /// egui's popup frame is sized for a menu: fine for a list of choices, cramped
@@ -583,4 +589,19 @@ pub(super) fn locked_card(ui: &mut egui::Ui, permission: crate::auth::Permission
         ),
         220.0,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_actions_resolve_their_glyphs() {
+        assert_ne!(
+            archive_icon(),
+            Icon::BOXES,
+            "the archive glyph must resolve"
+        );
+        assert_ne!(edit_icon(), Icon::SETTINGS, "the edit glyph must resolve");
+    }
 }
