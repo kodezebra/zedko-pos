@@ -98,20 +98,8 @@ fn customers_card(ui: &mut egui::Ui, state: &mut State) {
                 .phone
                 .as_deref()
                 .filter(|phone| !phone.trim().is_empty());
-            // Two lines only: the name, then everything worth knowing about the
-            // customer on one muted line (red when money is due).
-            let mut detail = phone.unwrap_or_default().to_owned();
-            if let Some(balance) = owing {
-                if !detail.is_empty() {
-                    detail.push_str(" · ");
-                }
-                let owed = money::Money::new(balance.outstanding_minor, state.currency);
-                detail.push_str(&format!("owes {}", owed.format()));
-                if balance.overdue_minor > 0 {
-                    let late = money::Money::new(balance.overdue_minor, state.currency);
-                    detail.push_str(&format!(" · {} overdue", late.format()));
-                }
-            }
+            // Two lines only: the name, then one detail line whose phone stays
+            // muted while money owed and overdue are red.
             ui.horizontal(|ui| {
                 ui.set_min_height(52.0);
                 // Reserve the right edge for the rate and the two icon actions,
@@ -124,17 +112,42 @@ fn customers_card(ui: &mut egui::Ui, state: &mut State) {
                     |ui| {
                         ui.label(components::semibold(&customer.name).size(TYPE.body));
                         let palette = theme::current(ui.ctx());
-                        let color = if owing.is_some() {
-                            palette.danger
-                        } else {
-                            palette.text_muted
+                        let font = egui::FontId::new(TYPE.small, egui::FontFamily::Proportional);
+                        let muted = egui::text::TextFormat {
+                            font_id: font.clone(),
+                            color: egui::Color32::from(palette.text_muted),
+                            ..Default::default()
                         };
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(&detail).size(TYPE.small).color(color),
-                            )
-                            .truncate(),
-                        );
+                        let red = egui::text::TextFormat {
+                            color: egui::Color32::from(palette.danger),
+                            ..muted.clone()
+                        };
+                        let mut detail = egui::text::LayoutJob::default();
+                        let mut has_detail = false;
+                        if let Some(phone) = phone {
+                            detail.append(phone, 0.0, muted.clone());
+                            has_detail = true;
+                        }
+                        if let Some(balance) = owing {
+                            if has_detail {
+                                detail.append(" · ", 0.0, muted.clone());
+                            }
+                            let owed = money::Money::new(balance.outstanding_minor, state.currency);
+                            detail.append(&format!("owes {}", owed.format()), 0.0, red.clone());
+                            if balance.overdue_minor > 0 {
+                                let late = money::Money::new(balance.overdue_minor, state.currency);
+                                detail.append(" · ", 0.0, muted.clone());
+                                detail.append(
+                                    &format!("{} overdue", late.format()),
+                                    0.0,
+                                    red.clone(),
+                                );
+                            }
+                            has_detail = true;
+                        }
+                        if has_detail {
+                            ui.add(egui::Label::new(detail).truncate());
+                        }
                     },
                 );
 
