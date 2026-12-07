@@ -11,8 +11,9 @@
 //!   cannot quietly drift into one another.
 //! - [`secondary`] is an alternate or dismissive action: Cancel, Copy, Back to
 //!   cart. Never more visual weight than the primary.
-//! - [`quiet`] is a tertiary route that should stay available without competing
-//!   with the decision: a fallback path, a template, a password reminder.
+//! - [`quiet`] is a tertiary route that stays available without competing with
+//!   the decision: a fallback path, a template, a password reminder. It keeps a
+//!   light outline so it still reads as a button rather than a line of text.
 //! - [`destructive`] is the only red control, reserved for hard-to-undo work.
 //! - The `_compact` variants are the same claims in a toolbar or settings card,
 //!   where a full-height action would make the row jump.
@@ -272,7 +273,12 @@ fn neutral_button(ui: &mut egui::Ui, label: &str, height: f32, quiet: bool) -> e
         .min_size(egui::vec2(0.0, height))
         .corner_radius(egui::CornerRadius::same(RADII.sm as u8));
     if quiet {
-        button = button.frame(false);
+        // A tertiary route is still a button: give it a light outline so a
+        // Back or Copy reads as clickable. Muted, unbold text keeps it from
+        // competing with the neutral actions beside it.
+        button = button
+            .fill(egui::Color32::from(palette.surface))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from(palette.border)));
     }
     ui.add(button)
 }
