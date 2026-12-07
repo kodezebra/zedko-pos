@@ -490,6 +490,9 @@ impl PosShell {
         // The supplier directory's form, owned by its module for the same
         // reason and drawn in the same foreground layer.
         crate::modules::supplier_editor_modal(ui.ctx(), &mut self.state);
+        // A regular customer's form, also owned by its module and drawn in the
+        // same foreground layer so it dims the list behind it.
+        crate::modules::customer_editor_modal(ui.ctx(), &mut self.state);
         // Inventory's three surfaces: starting a count, recording one movement,
         // and reading the ledger behind one product. Drawn in that order so a
         // history modal never opens underneath a movement form.
@@ -676,6 +679,7 @@ impl PosShell {
         if take_payment
             && self.state.product_editor.is_none()
             && self.state.supplier_editor.is_none()
+            && self.state.customer_editor.is_none()
             && self.state.stock_editor.is_none()
             && self.state.stock_move.is_none()
             && self.state.stock_history.is_none()
