@@ -442,8 +442,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                 head(ui, "Unit cost", 110.0);
                                 components::caption(ui, "×");
                                 head(ui, "Qty", 70.0);
-                                components::caption(ui, "per pack");
-                                head(ui, "Units", 54.0);
+                                head(ui, "Per pack", 54.0);
                             },
                         );
                     for (index, line) in draft.lines.iter_mut().enumerate() {
@@ -453,6 +452,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                         let (_, removed) = egui::containers::Sides::new()
                             .height(58.0)
                             .shrink_left()
+                            .truncate()
                             .show(
                                 ui,
                                 |ui| {
@@ -477,7 +477,6 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                     components::caption(ui, "×");
                                     text_field(ui, &mut line.qty, "Qty", 70.0)
                                         .on_hover_text("How many purchase units — packs or loose");
-                                    components::caption(ui, "per pack");
                                     text_field(ui, &mut line.pack_size, "1", 54.0)
                                         .on_hover_text("Base units in one purchase unit");
                                     removed
@@ -895,12 +894,13 @@ pub fn supplier_payment_modal(ctx: &egui::Context, state: &mut State) {
     }
 }
 
-/// The selling price and margin beside a delivered line, when both are known.
+/// The margin beside a line, when its cost and the shelf price are both known.
 ///
 /// Square puts Price, Unit Cost and Profit Margin together at receiving so a
 /// shop can spot a bad price while the delivery note is still in hand. A line
 /// bought as a pack carries a pack cost, so it is divided down to one base
-/// unit before it is set beside the shelf price.
+/// unit before it is set beside the shelf price. The line itself only shows
+/// the percentage; the price is on the catalog row.
 fn line_margin(
     state: &State,
     product_id: Option<i64>,
@@ -917,10 +917,9 @@ fn line_margin(
     }
     let price = product.price_minor;
     let margin = ((price - cost) * 100 + price / 2) / price;
-    Some(format!(
-        "Sells at {} · {margin}% margin",
-        state.money(price)
-    ))
+    // The row is narrow: the percentage is the useful signal here, and the
+    // selling price is already on the catalog row.
+    Some(format!("{margin}% margin"))
 }
 
 fn receive_margin(state: &State, line: &crate::db::PurchaseLine) -> Option<String> {
