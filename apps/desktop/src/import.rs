@@ -16,15 +16,13 @@
 //! many units the box holds and what the sealed box costs, without turning the
 //! row into a second product.
 //!
-//! `tiers` is the loose-unit price ladder, written `10:475|50:450`: the count a
-//! rung starts at, a colon, and the price of one unit from there up. The export
-//! writes the same shape, so a ladder makes the round trip through a
-//! spreadsheet unchanged. A ladder that climbs is refused on its line, the way
-//! the form refuses it, rather than saved and charged at the counter.
+//! `wholesale_price` is the negotiated price of one loose unit. A file from an
+//! older till may instead carry `tiers`, written `10:475|50:450`: the count a
+//! rung starts at, a colon, and the price of one unit from there up. Its
+//! deepest rung becomes the wholesale price, and a ladder that climbs is
+//! refused on its line rather than saved and charged at the counter.
 
 use money::{Currency, Money};
-
-use crate::db::PriceTier;
 
 /// One product row ready for the catalog.
 pub struct Row {
@@ -47,8 +45,9 @@ pub struct Row {
     /// The sealed pack's price. Only meaningful when `pack_size` is above one.
     pub pack_price_minor: Option<i64>,
     pub pack_barcode: Option<String>,
-    /// Loose-unit price breaks, ascending. Empty when the file has none.
-    pub tiers: Vec<PriceTier>,
+    /// Wholesale price per loose unit. `None` when the file gives none, which
+    /// means everyone pays the shelf price.
+    pub wholesale_price_minor: Option<i64>,
 }
 
 /// Parse CSV text into importable rows plus per-line errors.
@@ -191,29 +190,44 @@ pub fn parse(text: &str, currency: Currency) -> (Vec<Row>, Vec<String>) {
             continue;
         }
 
-        let tiers_text = columns
-            .tiers
+        // A single wholesale price wins where the file has one. An older
+        // catalog may carry only a ladder; its deepest rung was the floor the
+        // shop charged a wholesale buyer, so that becomes the new price.
+        let wholesale_text = columns
+            .wholesale_price
             .map(|column| cell(&fields, column))
             .unwrap_or_default();
-        let tiers = if tiers_text.is_empty() {
-            Vec::new()
+        let wholesale_price_minor = if !wholesale_text.is_empty() {
+            match Money::parse(&wholesale_text, currency) {
+                Ok(price) if price.minor() < 0 => {
+                    errors.push(format!(
+                        "line {number}: the wholesale price cannot be negative."
+                    ));
+                    continue;
+                }
+                Ok(price) if price.minor() > price_minor => {
+                    errors.push(format!(
+                        "line {number}: a wholesale price cannot be above the shelf price."
+                    ));
+                    continue;
+                }
+                Ok(price) => Some(price.minor()),
+                Err(error) => {
+                    errors.push(format!("line {number}: {error}"));
+                    continue;
+                }
+            }
         } else {
-            match parse_tiers(&tiers_text, currency) {
-                Ok(tiers) => tiers,
+            let tiers_text = columns
+                .tiers
+                .map(|column| cell(&fields, column))
+                .unwrap_or_default();
+            match legacy_wholesale(&tiers_text, currency, price_minor) {
+                Ok(price) => price,
                 Err(message) => {
                     errors.push(format!("line {number}: {message}"));
                     continue;
                 }
-            }
-        };
-        // The ladder is checked here, against the row's own price, so a file
-        // and the product form refuse the same ladders. A rung that climbs is
-        // a wrong price, and skipping the row says so where it happened.
-        let tiers = match crate::db::clean_tiers(price_minor, &tiers) {
-            Ok(tiers) => tiers,
-            Err(error) => {
-                errors.push(format!("line {number}: {error}."));
-                continue;
             }
         };
 
@@ -227,7 +241,7 @@ pub fn parse(text: &str, currency: Currency) -> (Vec<Row>, Vec<String>) {
             pack_size,
             pack_price_minor,
             pack_barcode,
-            tiers,
+            wholesale_price_minor,
         });
     }
 
@@ -254,6 +268,8 @@ struct Columns {
     pack_barcode: Option<usize>,
     /// The loose-unit price ladder, when the file prices in breaks.
     tiers: Option<usize>,
+    /// The wholesale price per unit, when the file has a single price.
+    wholesale_price: Option<usize>,
 }
 
 impl Columns {
@@ -272,6 +288,7 @@ impl Columns {
             pack_price: None,
             pack_barcode: None,
             tiers: None,
+            wholesale_price: None,
         }
     }
 }
@@ -296,6 +313,7 @@ fn is_heading(field: &str) -> bool {
         "pack_barcode",
         "tiers",
         "price_breaks",
+        "wholesale_price",
     ];
     HEADINGS
         .iter()
@@ -323,16 +341,25 @@ fn columns_from_headings(headings: &[String]) -> Columns {
         pack_price: position(&["pack_price", "pack_retail_price"]),
         pack_barcode: position(&["pack_barcode", "box_barcode"]),
         tiers: position(&["tiers", "price_breaks"]),
+        wholesale_price: position(&["wholesale_price"]),
     }
 }
 
-/// One `tiers` cell: `10:475|50:450`.
+/// Read the wholesale price out of an older file's `tiers` cell.
 ///
-/// Only the spelling is read here; whether the rungs make a ladder is
-/// [`crate::db::clean_tiers`]'s question, so a file and the product form
-/// refuse the same thing for the same reason.
-fn parse_tiers(text: &str, currency: Currency) -> Result<Vec<PriceTier>, String> {
-    let mut tiers = Vec::new();
+/// The cell is `10:475|50:450`: the count a rung starts at, a colon, and the
+/// price of one unit from there up. Its rungs must fall from the shelf price;
+/// the deepest one is the floor a wholesale buyer paid, which is the single
+/// price the current catalog stores.
+fn legacy_wholesale(
+    text: &str,
+    currency: Currency,
+    shelf_minor: i64,
+) -> Result<Option<i64>, String> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let mut rungs = Vec::new();
     for part in text.split('|') {
         let part = part.trim();
         if part.is_empty() {
@@ -356,12 +383,24 @@ fn parse_tiers(text: &str, currency: Currency) -> Result<Vec<PriceTier>, String>
             Ok(_) => return Err(format!("the price break `{part}` cannot be negative.")),
             Err(error) => return Err(format!("the price break `{part}`: {error}")),
         };
-        tiers.push(PriceTier {
-            min_qty,
-            price_minor,
-        });
+        rungs.push((min_qty, price_minor));
     }
-    Ok(tiers)
+    rungs.sort_by_key(|rung| rung.0);
+    let mut floor = shelf_minor;
+    let mut previous_qty = 1;
+    for (min_qty, price_minor) in &rungs {
+        if *min_qty <= previous_qty {
+            return Err(format!("two price breaks start at {previous_qty} units."));
+        }
+        if *price_minor > floor {
+            return Err(format!(
+                "the {min_qty}-unit price cannot be above the shelf price or a lower break."
+            ));
+        }
+        previous_qty = *min_qty;
+        floor = *price_minor;
+    }
+    Ok(Some(floor))
 }
 
 /// The text of cell `index`, trimmed; a short line reads as an empty cell.
@@ -477,29 +516,44 @@ cost_price_ugx,retail_price_ugx,is_weighted,barcode";
         assert!(errors[0].contains("pack size above one"), "{errors:?}");
     }
 
-    /// The ladder cell is `count:price` rungs joined by `|` — the shape the
-    /// export writes, so a file the till wrote comes back unchanged.
+    /// An older file's ladder cell is `count:price` rungs joined by `|`. Its
+    /// deepest rung is the floor, which is now stored as one wholesale price.
     #[test]
-    fn a_tiers_cell_becomes_a_price_ladder() {
+    fn a_tiers_cell_becomes_the_wholesale_price() {
         let text = "name,category,price,tiers\n\
                     Panadol,Cold,500,50:450|10:475";
         let (rows, errors) = parse(text, ugx());
 
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(
-            rows[0].tiers,
-            vec![
-                PriceTier {
-                    min_qty: 10,
-                    price_minor: 475,
-                },
-                PriceTier {
-                    min_qty: 50,
-                    price_minor: 450,
-                },
-            ],
-            "the ladder is stored in count order however the cell lists it"
+            rows[0].wholesale_price_minor,
+            Some(450),
+            "the deepest rung is the wholesale price however the cell lists it"
         );
+        assert_eq!(rows[0].price_minor, 500, "the shelf price is untouched");
+    }
+
+    #[test]
+    fn a_wholesale_price_column_imports_directly() {
+        let text = "name,category,price,wholesale_price\nPanadol,Cold,500,450";
+        let (rows, errors) = parse(text, ugx());
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(rows[0].wholesale_price_minor, Some(450));
+        assert_eq!(rows[0].price_minor, 500);
+    }
+
+    #[test]
+    fn a_wholesale_price_above_the_shelf_is_refused_on_its_line() {
+        let text = "name,category,price,wholesale_price\n\
+                    Panadol,Cold,500,600\n\
+                    Brufen,Cold,500,450";
+        let (rows, errors) = parse(text, ugx());
+
+        assert_eq!(rows.len(), 1, "the good row still imports");
+        assert_eq!(rows[0].name, "Brufen");
+        assert!(errors[0].starts_with("line 2:"), "{errors:?}");
+        assert!(errors[0].contains("cannot be above"), "{errors:?}");
     }
 
     /// A ladder that climbs is a wrong price, not a spelling mistake, and the

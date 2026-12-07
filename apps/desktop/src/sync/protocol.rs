@@ -319,9 +319,13 @@ pub struct ProductDto {
     /// The barcode printed on the box. The loose barcode stays in `barcode`.
     #[serde(default)]
     pub pack_barcode: Option<String>,
-    /// Loose-unit price breaks, ascending by quantity. Empty on a peer older
-    /// than this field, and always empty for a pack: the box price is already
-    /// the bulk deal.
+    /// Wholesale price per loose unit. Absent from a snapshot written by an
+    /// older till, which priced a ladder of breaks instead.
+    #[serde(default)]
+    pub wholesale_price_minor: Option<i64>,
+    /// The old loose-unit price ladder, sent only by peers that have not
+    /// moved to a single wholesale price. A newer till reads the deepest rung
+    /// as that peer's wholesale price; new snapshots leave this empty.
     #[serde(default)]
     pub price_breaks: Vec<PriceBreakDto>,
 }

@@ -51,13 +51,10 @@ fn line(name: &str, qty: i64, unit_minor: i64) -> CartLine {
         name: name.to_owned(),
         qty,
         unit_minor,
+        retail_minor: unit_minor,
+        wholesale_minor: None,
         unit_factor: 1,
         unit_label: None,
-        tiers: vec![PriceTier {
-            min_qty: 1,
-            price_minor: unit_minor,
-        }],
-        tier_qty: None,
         wholesale: false,
     }
 }
@@ -77,7 +74,7 @@ fn seed_product(store: &storage::Store, name: &str, price: i64, barcode: Option<
             pack_size: 1,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
     .expect("seed product");
@@ -104,14 +101,14 @@ fn seed_pack(
             pack_size,
             pack_price_minor: pack_price,
             pack_barcode: None,
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
     .expect("seed pack")
 }
 
-/// Seed a loose product with a price ladder, bypassing the form draft.
-fn seed_ladder(store: &storage::Store, name: &str, price: i64, tiers: &[PriceTier]) -> i64 {
+/// Seed a loose product with a wholesale price, bypassing the form draft.
+fn seed_wholesale(store: &storage::Store, name: &str, price: i64, wholesale: Option<i64>) -> i64 {
     crate::db::insert_product(
         store,
         &crate::db::ProductFields {
@@ -125,10 +122,10 @@ fn seed_ladder(store: &storage::Store, name: &str, price: i64, tiers: &[PriceTie
             pack_size: 1,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers,
+            wholesale_price_minor: wholesale,
         },
     )
-    .expect("seed ladder")
+    .expect("seed wholesale product")
 }
 
 /// A trip that was never saved is still a trip: planning at the market and
@@ -883,7 +880,7 @@ fn an_unnamed_category_lands_in_general() {
         tracked: false,
         perishable: false,
         shelf_life_days: String::new(),
-        tiers: Vec::new(),
+        wholesale_price: String::new(),
         quick: true,
         error: None,
     });
@@ -945,7 +942,7 @@ fn a_quick_add_is_sellable_without_any_detail_fields() {
         .clone();
     assert_eq!(saved.unit_label, "unit");
     assert_eq!(saved.pack_size, 1);
-    assert!(saved.tiers.is_empty());
+    assert_eq!(saved.wholesale_price_minor, None);
     assert_eq!(saved.barcode.as_deref(), Some("Q-SACHET"));
 
     state.add_to_cart(&saved, 1);
@@ -1055,23 +1052,18 @@ fn a_pack_barcode_matching_the_loose_barcode_is_refused() {
     let _ = std::fs::remove_file(path);
 }
 
-/// The form is where a ladder is typed. It saves with the product, and reopens
-/// with the same rungs so changing one is an edit rather than a retype.
+/// The form is where a wholesale price is typed. It saves with the product,
+/// and reopens with the same amount so changing it is an edit, not a retype.
 #[test]
-fn a_quantity_break_typed_into_the_form_saves_with_the_product() {
-    let (mut state, path) = state("product-breaks", Currency::UGX);
+fn a_wholesale_price_typed_into_the_form_saves_with_the_product() {
+    let (mut state, path) = state("product-wholesale", Currency::UGX);
 
     state.start_product();
     {
         let draft = state.product_editor.as_mut().expect("open");
         draft.name = "Panadol".to_owned();
         draft.price = "500".to_owned();
-        draft.add_tier();
-        draft.add_tier();
-        draft.tiers[0].qty = "10".to_owned();
-        draft.tiers[0].price = "475".to_owned();
-        draft.tiers[1].qty = "50".to_owned();
-        draft.tiers[1].price = "450".to_owned();
+        draft.wholesale_price = "450".to_owned();
     }
     state.save_product();
     assert!(state.product_editor.is_none(), "the form closed");
@@ -1082,37 +1074,22 @@ fn a_quantity_break_typed_into_the_form_saves_with_the_product() {
         .find(|product| product.name == "Panadol")
         .expect("saved")
         .clone();
-    assert_eq!(
-        product.tiers,
-        vec![
-            PriceTier {
-                min_qty: 10,
-                price_minor: 475
-            },
-            PriceTier {
-                min_qty: 50,
-                price_minor: 450
-            },
-        ]
-    );
+    assert_eq!(product.wholesale_price_minor, Some(450));
+    assert_eq!(product.price_minor, 500, "the shelf price is separate");
 
     state.edit_product(&product);
     let draft = state.product_editor.as_ref().expect("reopened");
-    assert_eq!(draft.tiers.len(), 2);
-    assert_eq!(draft.tiers[0].qty, "10");
-    assert_eq!(draft.tiers[1].qty, "50");
-    let first = Money::parse(draft.tiers[0].price.trim(), state.currency).expect("a price");
-    assert_eq!(first.minor(), 475);
+    assert_eq!(draft.wholesale_price, "450");
 
-    // Saving the untouched form is not a change: the ladder is rewritten from
-    // the same numbers rather than doubled or dropped.
+    // Saving the untouched form is not a change: the price is written from the
+    // same amount rather than doubled or dropped.
     state.save_product();
     let product = state
         .products
         .iter()
         .find(|product| product.name == "Panadol")
         .expect("still there");
-    assert_eq!(product.tiers.len(), 2);
+    assert_eq!(product.wholesale_price_minor, Some(450));
 
     let _ = std::fs::remove_file(path);
 }
@@ -1140,30 +1117,26 @@ fn a_validation_error_names_its_field() {
     let _ = std::fs::remove_file(path);
 }
 
-/// A break the till cannot honour keeps the form open with the reason. Saving
-/// it would charge the shop's best customer more than a walk-in.
+/// A wholesale price the till cannot honour keeps the form open, names the
+/// field and says why. Saving it would charge the shop's best customer more
+/// than a walk-in.
 #[test]
-fn a_break_above_the_shelf_price_keeps_the_form_open() {
-    let (mut state, path) = state("product-break-high", Currency::UGX);
+fn a_wholesale_price_above_the_shelf_price_keeps_the_form_open() {
+    let (mut state, path) = state("product-wholesale-high", Currency::UGX);
 
     state.start_product();
     {
         let draft = state.product_editor.as_mut().expect("open");
         draft.name = "Panadol".to_owned();
         draft.price = "500".to_owned();
-        draft.add_tier();
-        draft.tiers[0].qty = "10".to_owned();
-        draft.tiers[0].price = "600".to_owned();
+        draft.wholesale_price = "600".to_owned();
     }
     state.save_product();
 
     let draft = state.product_editor.as_ref().expect("the form stays open");
-    let error = draft
-        .error
-        .as_ref()
-        .map(|error| error.message.as_str())
-        .expect("an error");
-    assert!(error.contains("cannot be above"), "{error}");
+    let error = draft.error.as_ref().expect("an error");
+    assert_eq!(error.field, Field::WholesalePrice);
+    assert!(error.message.contains("cannot be above"), "{error:?}");
     assert!(
         !state
             .products
@@ -1175,34 +1148,25 @@ fn a_break_above_the_shelf_price_keeps_the_form_open() {
     let _ = std::fs::remove_file(path);
 }
 
-/// Half a row is a row the operator is still typing. It stops the save and
-/// names the missing half instead of guessing a price.
+/// A negative price is not a discount: the form keeps it open rather than
+/// writing a price the till would subtract at the counter.
 #[test]
-fn a_break_row_without_a_price_is_refused() {
-    let (mut state, path) = state("product-break-half", Currency::UGX);
+fn a_negative_wholesale_price_keeps_the_form_open() {
+    let (mut state, path) = state("product-wholesale-negative", Currency::UGX);
 
     state.start_product();
     {
         let draft = state.product_editor.as_mut().expect("open");
         draft.name = "Panadol".to_owned();
         draft.price = "500".to_owned();
-        draft.add_tier();
-        draft.tiers[0].qty = "10".to_owned();
+        draft.wholesale_price = "-1".to_owned();
     }
     state.save_product();
 
     let draft = state.product_editor.as_ref().expect("the form stays open");
-    assert_eq!(
-        draft.error.as_ref().map(|error| error.message.as_str()),
-        Some("A price break needs a price.")
-    );
-    assert!(
-        !state
-            .products
-            .iter()
-            .any(|product| product.name == "Panadol"),
-        "nothing was written"
-    );
+    let error = draft.error.as_ref().expect("an error");
+    assert_eq!(error.field, Field::WholesalePrice);
+    assert!(error.message.contains("negative"), "{error:?}");
 
     let _ = std::fs::remove_file(path);
 }
@@ -1595,139 +1559,79 @@ fn a_pack_and_a_loose_unit_are_two_cart_lines() {
     let _ = std::fs::remove_file(path);
 }
 
-/// A break is a rule about the count, not a choice at the counter: the line
-/// takes the deepest rung it reaches, and takes the price back when the count
-/// falls below it.
+/// The count no longer changes the price. A retail buyer pays the shelf price
+/// whether they take one or ten; the wholesale price is a mode, not a rung.
 #[test]
-fn a_quantity_break_prices_the_whole_line_at_the_rung_it_reaches() {
-    let (mut state, path) = state("cart-break", Currency::UGX);
-    let id = seed_ladder(
-        &state.store,
-        "Panadol",
-        500,
-        &[
-            PriceTier {
-                min_qty: 10,
-                price_minor: 475,
-            },
-            PriceTier {
-                min_qty: 50,
-                price_minor: 450,
-            },
-        ],
-    );
+fn a_loose_line_always_charges_the_shelf_price() {
+    let (mut state, path) = state("cart-retail", Currency::UGX);
+    let id = seed_wholesale(&state.store, "Panadol", 500, Some(450));
     state.reload_products();
     let product = state
         .products
         .iter()
         .find(|product| product.id == id)
-        .expect("the ladder product")
+        .expect("the product")
         .clone();
 
     state.add_to_cart(&product, 1);
     assert_eq!(state.cart[0].unit_minor, 500, "one is the shelf price");
-    assert_eq!(state.cart[0].tier_qty, None);
     assert_eq!(state.cart[0].tier_label(), None);
 
-    // Nine are still the shelf price: the break starts at ten, and the whole
-    // line moves at once rather than the tenth unit alone.
     state.set_cart_quantity(id, 1, 9);
     assert_eq!(state.cart[0].unit_minor, 500);
     assert_eq!(state.cart[0].total_minor(), 4_500);
 
-    state.set_cart_quantity(id, 1, 10);
-    assert_eq!(state.cart[0].unit_minor, 475);
-    assert_eq!(state.cart[0].total_minor(), 4_750);
-    assert_eq!(state.cart[0].tier_label().as_deref(), Some("10+ price"));
-
     state.set_cart_quantity(id, 1, 60);
-    assert_eq!(state.cart[0].unit_minor, 450);
-    assert_eq!(state.cart[0].tier_label().as_deref(), Some("50+ price"));
-
-    // Changed their mind: the shelf price comes back with the count.
-    state.set_cart_quantity(id, 1, 3);
     assert_eq!(state.cart[0].unit_minor, 500);
-    assert_eq!(state.cart[0].tier_qty, None);
+    assert_eq!(state.cart[0].tier_label(), None, "no count break to label");
 
     let _ = std::fs::remove_file(path);
 }
 
-/// Scanning is the same path as typing: the tenth scan crosses the break and
-/// the line drops without the cashier doing anything else.
+/// Scanning is the same path as typing: the price does not move with the tenth
+/// scan, so the cashier cannot cross a hidden break by accident.
 #[test]
-fn scanning_up_to_a_break_moves_the_whole_line_to_it() {
-    let (mut state, path) = state("cart-break-scan", Currency::UGX);
-    let id = seed_ladder(
-        &state.store,
-        "Panadol",
-        500,
-        &[PriceTier {
-            min_qty: 10,
-            price_minor: 475,
-        }],
-    );
+fn scanning_does_not_change_the_price() {
+    let (mut state, path) = state("cart-retail-scan", Currency::UGX);
+    let id = seed_wholesale(&state.store, "Panadol", 500, Some(450));
     state.reload_products();
     let product = state
         .products
         .iter()
         .find(|product| product.id == id)
-        .expect("the ladder product")
+        .expect("the product")
         .clone();
 
-    for _ in 0..9 {
+    for _ in 0..10 {
         state.add_to_cart(&product, 1);
     }
-    assert_eq!(state.cart[0].qty, 9);
-    assert_eq!(state.cart[0].unit_minor, 500);
 
-    state.add_to_cart(&product, 1);
     assert_eq!(state.cart[0].qty, 10);
-    assert_eq!(state.cart[0].unit_minor, 475);
-    assert_eq!(state.cart[0].total_minor(), 4_750);
+    assert_eq!(state.cart[0].unit_minor, 500);
+    assert_eq!(state.cart[0].total_minor(), 5_000);
 
     let _ = std::fs::remove_file(path);
 }
 
-/// A wholesale buyer takes the deepest break on the ladder from the first unit:
-/// the price is the shop's floor, not a reward for buying ten.
+/// A wholesale buyer pays the shop's negotiated price from the first unit: it
+/// is a term of the sale, not a reward for buying a box.
 #[test]
-fn wholesale_takes_the_deepest_break_from_one_unit() {
+fn wholesale_charges_the_negotiated_price_from_one_unit() {
     let (mut state, path) = state("cart-wholesale-floor", Currency::UGX);
-    let id = seed_ladder(
-        &state.store,
-        "Panadol",
-        500,
-        &[
-            PriceTier {
-                min_qty: 10,
-                price_minor: 475,
-            },
-            PriceTier {
-                min_qty: 50,
-                price_minor: 450,
-            },
-        ],
-    );
+    let id = seed_wholesale(&state.store, "Panadol", 500, Some(450));
     state.reload_products();
     let product = state
         .products
         .iter()
         .find(|product| product.id == id)
-        .expect("the ladder product")
+        .expect("the product")
         .clone();
 
     state.set_customer_mode(CustomerMode::Wholesale);
     state.add_to_cart(&product, 1);
 
     assert_eq!(state.cart[0].qty, 1);
-    assert_eq!(
-        state.cart[0].unit_minor, 450,
-        "one unit still pays the floor"
-    );
-    assert_eq!(
-        state.cart[0].tier_qty, None,
-        "the mode explains the price, not a rung"
-    );
+    assert_eq!(state.cart[0].unit_minor, 450, "one unit pays the floor");
     assert_eq!(state.cart[0].tier_label().as_deref(), Some("Wholesale"));
 
     let _ = std::fs::remove_file(path);
@@ -1739,21 +1643,13 @@ fn wholesale_takes_the_deepest_break_from_one_unit() {
 #[test]
 fn switching_mode_reprices_the_lines_already_in_the_cart() {
     let (mut state, path) = state("cart-wholesale-reprice", Currency::UGX);
-    let id = seed_ladder(
-        &state.store,
-        "Panadol",
-        500,
-        &[PriceTier {
-            min_qty: 50,
-            price_minor: 450,
-        }],
-    );
+    let id = seed_wholesale(&state.store, "Panadol", 500, Some(450));
     state.reload_products();
     let product = state
         .products
         .iter()
         .find(|product| product.id == id)
-        .expect("the ladder product")
+        .expect("the product")
         .clone();
 
     state.add_to_cart(&product, 1);
@@ -1766,32 +1662,18 @@ fn switching_mode_reprices_the_lines_already_in_the_cart() {
     let _ = std::fs::remove_file(path);
 }
 
-/// Back to retail, the count decides again: wholesale was a mode, not a change
-/// to the ladder the line was added under.
+/// Back to retail, the shelf price comes back: wholesale was a mode, not a
+/// change to the price the line was added under.
 #[test]
-fn switching_back_to_retail_restores_the_count_break() {
+fn switching_back_to_retail_restores_the_shelf_price() {
     let (mut state, path) = state("cart-wholesale-back", Currency::UGX);
-    let id = seed_ladder(
-        &state.store,
-        "Panadol",
-        500,
-        &[
-            PriceTier {
-                min_qty: 10,
-                price_minor: 475,
-            },
-            PriceTier {
-                min_qty: 50,
-                price_minor: 450,
-            },
-        ],
-    );
+    let id = seed_wholesale(&state.store, "Panadol", 500, Some(450));
     state.reload_products();
     let product = state
         .products
         .iter()
         .find(|product| product.id == id)
-        .expect("the ladder product")
+        .expect("the product")
         .clone();
 
     state.set_customer_mode(CustomerMode::Wholesale);
@@ -1800,18 +1682,14 @@ fn switching_back_to_retail_restores_the_count_break() {
     assert_eq!(state.cart[0].unit_minor, 450, "wholesale ignores the count");
 
     state.set_customer_mode(CustomerMode::Retail);
-    assert_eq!(state.cart[0].unit_minor, 475, "ten earns the ten break");
-    assert_eq!(state.cart[0].tier_label().as_deref(), Some("10+ price"));
-
-    state.set_cart_quantity(id, 1, 50);
-    assert_eq!(state.cart[0].unit_minor, 450);
-    assert_eq!(state.cart[0].tier_label().as_deref(), Some("50+ price"));
+    assert_eq!(state.cart[0].unit_minor, 500, "the shelf price is back");
+    assert_eq!(state.cart[0].tier_label(), None);
 
     let _ = std::fs::remove_file(path);
 }
 
-/// A pack's ladder is one rung at the pack price, so wholesale leaves it alone
-/// and does not label it: the pack is already the bulk deal.
+/// A pack has no wholesale price of its own, so wholesale leaves it at the box
+/// price and does not label it: the pack is already the bulk deal.
 #[test]
 fn wholesale_leaves_a_pack_at_its_pack_price() {
     let (mut state, path) = state("cart-wholesale-pack", Currency::UGX);
@@ -1828,13 +1706,10 @@ fn wholesale_leaves_a_pack_at_its_pack_price() {
             pack_size: 100,
             pack_price_minor: Some(40_000),
             pack_barcode: None,
-            tiers: &[PriceTier {
-                min_qty: 10,
-                price_minor: 450,
-            }],
+            wholesale_price_minor: Some(450),
         },
     )
-    .expect("seed pack with a ladder");
+    .expect("seed pack");
     state.reload_products();
     let product = state
         .products
@@ -1912,10 +1787,11 @@ fn clearing_the_cart_returns_the_till_to_retail_prices() {
     let _ = std::fs::remove_file(path);
 }
 
-/// The box is already the bulk deal. A loose ladder must never reprice it, or
-/// the two discounts would stack and the box price would mean nothing.
+/// The box is already the bulk deal. A wholesale price on the loose unit must
+/// never reprice it, or the two discounts would stack and the box price would
+/// mean nothing.
 #[test]
-fn a_pack_line_ignores_the_loose_ladder() {
+fn a_pack_line_ignores_the_wholesale_price() {
     let (mut state, path) = state("cart-pack-break", Currency::UGX);
     let id = crate::db::insert_product(
         &state.store,
@@ -1930,13 +1806,10 @@ fn a_pack_line_ignores_the_loose_ladder() {
             pack_size: 100,
             pack_price_minor: Some(40_000),
             pack_barcode: None,
-            tiers: &[PriceTier {
-                min_qty: 10,
-                price_minor: 450,
-            }],
+            wholesale_price_minor: Some(450),
         },
     )
-    .expect("seed pack with a ladder");
+    .expect("seed pack");
     state.reload_products();
     let product = state
         .products
@@ -1947,12 +1820,12 @@ fn a_pack_line_ignores_the_loose_ladder() {
 
     state.add_to_cart(&product, 1);
     state.set_cart_quantity(id, 1, 20);
-    assert_eq!(state.cart[0].unit_minor, 450, "loose follows the ladder");
+    assert_eq!(state.cart[0].unit_minor, 500, "loose pays the shelf price");
 
     state.add_to_cart(&product, 100);
     state.set_cart_quantity(id, 100, 5);
     assert_eq!(state.cart[1].unit_minor, 40_000, "the box keeps its price");
-    assert_eq!(state.cart[1].tier_qty, None);
+    assert_eq!(state.cart[1].tier_label(), None);
 
     let _ = std::fs::remove_file(path);
 }
@@ -2296,15 +2169,7 @@ fn a_customer_rate_comes_off_the_basket() {
 fn wholesale_suppresses_the_customer_rate() {
     let (mut state, path) = state("cart-customer-wholesale", Currency::UGX);
     state.session.as_mut().expect("session").role = crate::auth::Role::Manager;
-    let id = seed_ladder(
-        &state.store,
-        "Panadol",
-        500,
-        &[PriceTier {
-            min_qty: 50,
-            price_minor: 450,
-        }],
-    );
+    let id = seed_wholesale(&state.store, "Panadol", 500, Some(450));
     crate::db::save_customer_with_limit(&state.store, None, "Mama Njeri", None, 500, 1_000_000)
         .expect("customer");
     state.reload_products();
@@ -2314,7 +2179,7 @@ fn wholesale_suppresses_the_customer_rate() {
         .products
         .iter()
         .find(|product| product.id == id)
-        .expect("the ladder product")
+        .expect("the product")
         .clone();
     state.add_to_cart(&product, 1);
     let customer = state.customers[0].clone();
@@ -2326,7 +2191,7 @@ fn wholesale_suppresses_the_customer_rate() {
     assert_eq!(
         state.effective_discount_bp(),
         0,
-        "the ladder already gives the shop's floor"
+        "the wholesale price already gives the shop's floor"
     );
     assert_eq!(state.cart_discount_minor(), 0);
     assert_eq!(state.cart_total_minor(), 450);

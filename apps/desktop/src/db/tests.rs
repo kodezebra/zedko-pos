@@ -29,7 +29,7 @@ fn insert_product(
             pack_size: 1,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
 }
@@ -57,7 +57,7 @@ fn update_product(
             pack_size: 1,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
 }
@@ -3634,7 +3634,7 @@ fn a_pack_lives_on_the_same_row_as_its_loose_units() {
             pack_size: 100,
             pack_price_minor: Some(2_800),
             pack_barcode: Some("100200"),
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
     .expect("insert");
@@ -3665,7 +3665,7 @@ fn a_pack_lives_on_the_same_row_as_its_loose_units() {
             pack_size: 1,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
     .expect_err("a code belongs to one product");
@@ -3692,7 +3692,7 @@ fn a_pack_of_one_keeps_no_pack_price_or_code() {
             pack_size: 1,
             pack_price_minor: Some(9_000),
             pack_barcode: Some("999"),
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
     .expect("insert");
@@ -3706,12 +3706,11 @@ fn a_pack_of_one_keeps_no_pack_price_or_code() {
     let _ = std::fs::remove_file(path);
 }
 
-/// A price break is a rung on a ladder that starts at the shelf price. It is
-/// stored against the product, read back in quantity order, and absent when the
-/// shop prices one way.
+/// A wholesale price is stored with the product and read back as written. A
+/// blank cell means everyone pays the shelf price.
 #[test]
-fn price_breaks_read_back_with_the_product_in_quantity_order() {
-    let (store, path) = store("price-breaks");
+fn a_wholesale_price_reads_back_with_the_product() {
+    let (store, path) = store("wholesale-price");
     let id = super::insert_product(
         &store,
         &ProductFields {
@@ -3725,48 +3724,26 @@ fn price_breaks_read_back_with_the_product_in_quantity_order() {
             pack_size: 100,
             pack_price_minor: Some(40_000),
             pack_barcode: None,
-            // Deliberately out of order: the form can hold them any way and
-            // the ladder is the same ladder.
-            tiers: &[
-                PriceTier {
-                    min_qty: 50,
-                    price_minor: 450,
-                },
-                PriceTier {
-                    min_qty: 10,
-                    price_minor: 475,
-                },
-            ],
+            wholesale_price_minor: Some(450),
         },
     )
     .expect("insert");
 
     let product = products(&store).into_iter().next().expect("product");
     assert_eq!(product.id, id);
-    assert_eq!(product.price_minor, 500, "the shelf price is not a rung");
-    assert_eq!(
-        product.tiers,
-        vec![
-            PriceTier {
-                min_qty: 10,
-                price_minor: 475
-            },
-            PriceTier {
-                min_qty: 50,
-                price_minor: 450
-            },
-        ]
-    );
+    assert_eq!(product.price_minor, 500, "the shelf price is separate");
+    assert_eq!(product.wholesale_price_minor, Some(450));
 
     let _ = std::fs::remove_file(path);
 }
 
-/// Buying more cannot cost more. A rung above the rung below it is a typing
-/// error, not a price, and saving it would overcharge the shop's best customer.
+/// A wholesale price above the shelf price is a typing error, not a discount.
+/// A price equal to the shelf price is allowed: a shop can name the same price
+/// without changing what the customer pays.
 #[test]
-fn a_price_break_above_the_shelf_price_is_refused() {
-    let (store, path) = store("price-break-too-high");
-    fn fields(tiers: &[PriceTier]) -> ProductFields<'_> {
+fn a_wholesale_price_above_the_shelf_price_is_refused() {
+    let (store, path) = store("wholesale-too-high");
+    fn fields(wholesale_price_minor: Option<i64>) -> ProductFields<'static> {
         ProductFields {
             name: "Panadol",
             price_minor: 500,
@@ -3778,56 +3755,29 @@ fn a_price_break_above_the_shelf_price_is_refused() {
             pack_size: 1,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers,
+            wholesale_price_minor,
         }
     }
 
-    let error = super::insert_product(
-        &store,
-        &fields(&[PriceTier {
-            min_qty: 10,
-            price_minor: 600,
-        }]),
-    )
-    .expect_err("a break cannot cost more than the shelf");
+    let error = super::insert_product(&store, &fields(Some(600)))
+        .expect_err("wholesale cannot cost more than the shelf");
     assert!(error.to_string().contains("cannot be above"), "{error}");
 
-    // A rung at the shelf price is allowed: a shop sometimes wants the till to
-    // say "10+ price" without changing the amount. A ladder that climbs from
-    // there is not.
-    super::insert_product(
-        &store,
-        &fields(&[PriceTier {
-            min_qty: 10,
-            price_minor: 500,
-        }]),
-    )
-    .expect("a rung at the shelf price is allowed");
+    super::insert_product(&store, &fields(Some(500)))
+        .expect("a wholesale price at the shelf price is allowed");
 
-    let error = super::insert_product(
-        &store,
-        &fields(&[
-            PriceTier {
-                min_qty: 10,
-                price_minor: 400,
-            },
-            PriceTier {
-                min_qty: 50,
-                price_minor: 450,
-            },
-        ]),
-    )
-    .expect_err("the ladder has to keep going down");
-    assert!(error.to_string().contains("cannot be above"), "{error}");
+    let error =
+        super::insert_product(&store, &fields(Some(-1))).expect_err("wholesale cannot be negative");
+    assert!(error.to_string().contains("negative"), "{error}");
 
     let _ = std::fs::remove_file(path);
 }
 
-/// The form saves the whole ladder every time. Appending would leave the old
-/// rungs behind and quietly keep a price the shop removed.
+/// The form saves the current price, not the old one: clearing the cell after
+/// an edit must remove the discount rather than leave it behind.
 #[test]
-fn saving_a_product_replaces_its_breaks() {
-    let (store, path) = store("price-break-update");
+fn saving_a_product_replaces_its_wholesale_price() {
+    let (store, path) = store("wholesale-update");
     let id = super::insert_product(
         &store,
         &ProductFields {
@@ -3841,16 +3791,7 @@ fn saving_a_product_replaces_its_breaks() {
             pack_size: 1,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers: &[
-                PriceTier {
-                    min_qty: 10,
-                    price_minor: 475,
-                },
-                PriceTier {
-                    min_qty: 50,
-                    price_minor: 450,
-                },
-            ],
+            wholesale_price_minor: Some(450),
         },
     )
     .expect("insert");
@@ -3869,22 +3810,35 @@ fn saving_a_product_replaces_its_breaks() {
             pack_size: 1,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers: &[PriceTier {
-                min_qty: 20,
-                price_minor: 460,
-            }],
+            wholesale_price_minor: Some(460),
         },
     )
     .expect("update");
 
     let product = products(&store).into_iter().next().expect("product");
-    assert_eq!(
-        product.tiers,
-        vec![PriceTier {
-            min_qty: 20,
-            price_minor: 460
-        }]
-    );
+    assert_eq!(product.wholesale_price_minor, Some(460));
+
+    super::update_product(
+        &store,
+        id,
+        &ProductFields {
+            name: "Panadol",
+            price_minor: 500,
+            category: "Medicine",
+            category_id: None,
+            barcode: None,
+            sku: None,
+            unit_label: "tablet",
+            pack_size: 1,
+            pack_price_minor: None,
+            pack_barcode: None,
+            wholesale_price_minor: None,
+        },
+    )
+    .expect("clear");
+
+    let product = products(&store).into_iter().next().expect("product");
+    assert_eq!(product.wholesale_price_minor, None, "the discount is gone");
 
     let _ = std::fs::remove_file(path);
 }
@@ -3907,7 +3861,7 @@ fn receiving_a_pack_stores_the_cost_per_tablet() {
             pack_size: 100,
             pack_price_minor: Some(2_800),
             pack_barcode: None,
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
     .expect("insert");
@@ -3973,7 +3927,7 @@ fn a_pack_sale_moves_a_pack_of_stock_and_costs_a_pack() {
             pack_size: 100,
             pack_price_minor: Some(2_800),
             pack_barcode: None,
-            tiers: &[],
+            wholesale_price_minor: None,
         },
     )
     .expect("insert");
@@ -4791,7 +4745,7 @@ fn shop_codes_are_unique_and_find_their_product() {
             pack_size: 1,
             pack_price_minor: None,
             pack_barcode: None,
-            tiers: &[],
+            wholesale_price_minor: None,
         }
     }
     let id = super::insert_product(&store, &fields("Tea", Some("TEA-100"))).expect("tea");

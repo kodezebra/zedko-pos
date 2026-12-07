@@ -442,7 +442,7 @@ pub fn catalog_snapshot_with_brand(
         let mut statement = store.conn().prepare(
             "SELECT id, name, price_minor, barcode, sku, category, category_id,
                     tracked, archived, unit_label, pack_size,
-                    pack_price_minor, pack_barcode
+                    pack_price_minor, pack_barcode, wholesale_price_minor
              FROM products
              ORDER BY id",
         )?;
@@ -461,41 +461,12 @@ pub fn catalog_snapshot_with_brand(
                 pack_size: row.get(10)?,
                 pack_price_minor: row.get(11)?,
                 pack_barcode: row.get(12)?,
+                wholesale_price_minor: row.get(13)?,
                 price_breaks: Vec::new(),
             })
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
-
-    // Breaks in a second pass, grouped by product: one statement for the whole
-    // catalog rather than one per row.
-    let mut products = products;
-    {
-        let mut statement = store.conn().prepare(
-            "SELECT product_id, min_qty, price_minor FROM price_breaks
-             ORDER BY product_id, min_qty",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                sync_proto::PriceBreakDto {
-                    min_qty: row.get(1)?,
-                    price_minor: row.get(2)?,
-                },
-            ))
-        })?;
-        let mut grouped: std::collections::HashMap<i64, Vec<sync_proto::PriceBreakDto>> =
-            std::collections::HashMap::new();
-        for row in rows {
-            let (product_id, tier) = row?;
-            grouped.entry(product_id).or_default().push(tier);
-        }
-        for product in &mut products {
-            if let Some(tiers) = grouped.remove(&product.id) {
-                product.price_breaks = tiers;
-            }
-        }
-    }
 
     let categories = categories_list(store)
         .into_iter()
@@ -636,11 +607,10 @@ pub fn apply_catalog_snapshot(
     let mut product_ids = std::collections::HashSet::new();
     let mut barcodes: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     let mut skus: std::collections::HashSet<String> = std::collections::HashSet::new();
-    // The ladder is cleaned once, here, and the cleaned copy is what gets
-    // written. A peer that sends rungs out of order is sorted, not rejected;
-    // a peer that sends a climbing ladder is rejected, because honouring it
-    // would charge a wholesale count more than a single unit.
-    let mut ladders: std::collections::HashMap<i64, Vec<PriceTier>> =
+    // A peer that still sends a ladder has its deepest rung read as its
+    // wholesale price. New peers send the single price directly. Both are
+    // checked here, before anything is written.
+    let mut wholesale: std::collections::HashMap<i64, Option<i64>> =
         std::collections::HashMap::new();
     for product in &snapshot.products {
         anyhow::ensure!(product.id > 0, "a product needs a positive id");
@@ -725,19 +695,22 @@ pub fn apply_catalog_snapshot(
                 product.id
             );
         }
-        let breaks: Vec<PriceTier> = product
-            .price_breaks
-            .iter()
-            .map(|tier| PriceTier {
-                min_qty: tier.min_qty,
-                price_minor: tier.price_minor,
-            })
-            .collect();
-        let breaks = super::catalog::clean_tiers(product.price_minor, &breaks)
-            .with_context(|| format!("product {} has an unusable price ladder", product.id))?;
-        if !breaks.is_empty() {
-            ladders.insert(product.id, breaks);
-        }
+        let price = product.wholesale_price_minor.or_else(|| {
+            // The ladder is ascending, so its last rung is the floor an older
+            // peer charged its wholesale buyers.
+            product
+                .price_breaks
+                .iter()
+                .filter(|tier| tier.min_qty > 1)
+                .max_by_key(|tier| tier.min_qty)
+                .map(|tier| tier.price_minor)
+        });
+        anyhow::ensure!(
+            price.is_none_or(|price| price >= 0 && price <= product.price_minor),
+            "product {} sends a wholesale price outside the shelf price",
+            product.id
+        );
+        wholesale.insert(product.id, price);
     }
 
     let local_currency = currency(store);
@@ -831,8 +804,8 @@ pub fn apply_catalog_snapshot(
             "INSERT INTO products
                  (id, name, price_minor, category, category_id, barcode, sku,
                   tracked, archived, unit_label, pack_size, pack_price_minor,
-                  pack_barcode)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                  pack_barcode, wholesale_price_minor)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  price_minor = excluded.price_minor,
@@ -845,7 +818,8 @@ pub fn apply_catalog_snapshot(
                  unit_label = excluded.unit_label,
                  pack_size = excluded.pack_size,
                  pack_price_minor = excluded.pack_price_minor,
-                 pack_barcode = excluded.pack_barcode",
+                 pack_barcode = excluded.pack_barcode,
+                 wholesale_price_minor = excluded.wholesale_price_minor",
             rusqlite::params![
                 product.id,
                 product.name.trim(),
@@ -860,25 +834,9 @@ pub fn apply_catalog_snapshot(
                 product.pack_size,
                 product.pack_price_minor,
                 pack_barcode,
+                wholesale.get(&product.id).copied().flatten(),
             ],
         )?;
-    }
-
-    // Breaks are replaced with the product, not merged: the owner's ladder is
-    // the whole ladder, and a rung removed there has to disappear here. Done
-    // after every product row so the foreign key holds.
-    for product in &snapshot.products {
-        transaction.execute(
-            "DELETE FROM price_breaks WHERE product_id = ?1",
-            [product.id],
-        )?;
-        for tier in ladders.get(&product.id).into_iter().flatten() {
-            transaction.execute(
-                "INSERT INTO price_breaks (product_id, min_qty, price_minor)
-                 VALUES (?1, ?2, ?3)",
-                rusqlite::params![product.id, tier.min_qty, tier.price_minor],
-            )?;
-        }
     }
 
     // Customers are archived before they are upserted. A replica may still

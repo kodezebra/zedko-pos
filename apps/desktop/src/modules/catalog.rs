@@ -940,12 +940,13 @@ pub(super) fn pack_summary(
     parts.join(" · ")
 }
 
-/// Short label for the collapsed Quantity breaks section.
-pub(super) fn break_summary(count: usize) -> String {
-    match count {
-        0 => "None".to_owned(),
-        1 => "1 break".to_owned(),
-        count => format!("{count} breaks"),
+/// Short label for the collapsed Wholesale section.
+pub(super) fn wholesale_summary(price: &str) -> String {
+    let price = price.trim();
+    if price.is_empty() {
+        "None".to_owned()
+    } else {
+        price.to_owned()
     }
 }
 
@@ -1048,9 +1049,9 @@ pub fn warning_modal(ctx: &egui::Context, state: &mut State) {
 /// "one product at a time" explicit and Cancel always means the same thing.
 ///
 /// Only the fields needed to open a new product stay in view. Pack details,
-/// quantity breaks and expiry are closed by default but summarised in their
-/// headings, so a shop with simple goods can save without reading a price
-/// ladder while a shop with boxes and dates still reaches them in one click.
+/// wholesale price and expiry are closed by default but summarised in their
+/// headings, so a shop with simple goods can save without reading a second
+/// price while a shop with boxes and dates still reaches them in one click.
 ///
 /// Called from `shell` after the frame, like the currency picker, so the
 /// backdrop covers the screen and the list behind it cannot be clicked.
@@ -1339,53 +1340,30 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                     });
 
                 ui.add_space(SPACING.sm);
-                let breaks_heading = components::semibold(format!(
-                    "Quantity breaks · {}",
-                    break_summary(draft.tiers.len())
+                let wholesale_heading = components::semibold(format!(
+                    "Wholesale price · {}",
+                    wholesale_summary(&draft.wholesale_price)
                 ))
                 .size(TYPE.body);
-                egui::CollapsingHeader::new(breaks_heading)
-                    .id_salt("pos_product_breaks")
+                egui::CollapsingHeader::new(wholesale_heading)
+                    .id_salt("pos_product_wholesale")
                     .show(ui, |ui| {
                         ui.add_space(SPACING.xs);
                         components::caption(
                             ui,
                             &format!(
-                                "Price per {each}, {}. The base price is above.",
+                                "Price of one {each} for a wholesale buyer, in {}.",
                                 currency.code()
                             ),
                         );
-                        if draft.tiers.is_empty() {
-                            components::caption(ui, "None. Every unit costs the price above.");
-                        }
-                        let mut remove = None;
-                        for (index, row) in draft.tiers.iter_mut().enumerate() {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = SPACING.sm;
-                                components::caption(ui, "From");
-                                text_field(ui, &mut row.qty, "10", 70.0);
-                                components::caption(ui, &format!("{each}, each"));
-                                text_field(ui, &mut row.price, "0", 110.0);
-                                if actions::quiet_compact(ui, "Remove").clicked() {
-                                    remove = Some(index);
-                                }
-                            });
-                            ui.add_space(SPACING.xs);
-                        }
-                        if let Some(index) = remove {
-                            draft.remove_tier(index);
-                        }
-                        if draft.tiers.len() < MAX_PRICE_BREAKS
-                            && actions::quiet_compact(ui, "Add break").clicked()
-                        {
-                            draft.add_tier();
-                        }
+                        text_field(ui, &mut draft.wholesale_price, "Optional", 130.0)
+                            .on_hover_text("Leave blank to charge everyone the shelf price.");
                         components::caption(
                             ui,
-                            "A break prices the whole line once the count reaches it, and cannot cost \
-                             more than the price below it.",
+                            "The wholesale switch on the till charges this price from the \
+                             first unit, and never more than the shelf price.",
                         );
-                        inline_error(ui, draft.error.as_ref(), state::Field::Break);
+                        inline_error(ui, draft.error.as_ref(), state::Field::WholesalePrice);
                     });
 
                 ui.add_space(SPACING.sm);

@@ -8,9 +8,7 @@
 use std::path::PathBuf;
 
 use super::ingest::ingest_sales;
-use super::protocol::{
-    CatalogSnapshot, PROTOCOL, PriceBreakDto, PullResponse, PushRequest, SaleDto,
-};
+use super::protocol::{CatalogSnapshot, PROTOCOL, PullResponse, PushRequest, SaleDto};
 use super::worker::{PeerCursor, PeerLink, sync_once};
 use crate::db::{self, SaleLine, SaleTerms, StockKind};
 
@@ -562,14 +560,11 @@ fn a_catalog_snapshot_upserts_and_archives_without_losing_history() {
 }
 
 #[test]
-fn a_catalog_snapshot_carries_the_price_ladder_and_removes_a_dropped_rung() {
-    let a = Fixture::new("ladder-a");
-    let b = Fixture::new("ladder-b");
+fn a_catalog_snapshot_carries_the_wholesale_price_and_clears_it() {
+    let a = Fixture::new("wholesale-a");
+    let b = Fixture::new("wholesale-b");
     seed_catalog(&a);
-    a.execute(
-        "INSERT INTO price_breaks (product_id, min_qty, price_minor)
-         VALUES (10, 10, 400), (10, 50, 350)",
-    );
+    a.execute("UPDATE products SET wholesale_price_minor = 450 WHERE id = 10");
 
     let first = db::catalog_snapshot(a.db(), 0).expect("snapshot");
     let tea = first
@@ -577,61 +572,40 @@ fn a_catalog_snapshot_carries_the_price_ladder_and_removes_a_dropped_rung() {
         .iter()
         .find(|product| product.id == 10)
         .expect("tea");
-    assert_eq!(
-        tea.price_breaks,
-        vec![
-            PriceBreakDto {
-                min_qty: 10,
-                price_minor: 400
-            },
-            PriceBreakDto {
-                min_qty: 50,
-                price_minor: 350
-            },
-        ]
-    );
+    assert_eq!(tea.wholesale_price_minor, Some(450));
     db::apply_catalog_snapshot(b.db(), &first).expect("apply");
-    assert_eq!(b.scalar::<i64>("SELECT COUNT(*) FROM price_breaks"), 2);
+    assert_eq!(
+        b.scalar::<i64>("SELECT wholesale_price_minor FROM products WHERE id = 10"),
+        450
+    );
 
-    // A rung the owner deleted is gone here too: the replica holds the
-    // ladder, it does not accumulate one.
-    a.execute("DELETE FROM price_breaks WHERE product_id = 10 AND min_qty = 50");
+    // Clearing the price is the ordinary way to stop offering one.
+    a.execute("UPDATE products SET wholesale_price_minor = NULL WHERE id = 10");
     let second = db::catalog_snapshot(a.db(), 0).expect("second snapshot");
     db::apply_catalog_snapshot(b.db(), &second).expect("re-apply");
-    let qty: i64 = b.scalar("SELECT min_qty FROM price_breaks WHERE product_id = 10");
-    assert_eq!(qty, 10);
-
-    // Clearing the ladder is the ordinary way to stop offering one.
-    a.execute("DELETE FROM price_breaks WHERE product_id = 10");
-    let third = db::catalog_snapshot(a.db(), 0).expect("third snapshot");
-    db::apply_catalog_snapshot(b.db(), &third).expect("re-apply");
-    assert_eq!(b.scalar::<i64>("SELECT COUNT(*) FROM price_breaks"), 0);
+    let cleared: Option<i64> = b.scalar("SELECT wholesale_price_minor FROM products WHERE id = 10");
+    assert_eq!(cleared, None);
 }
 
 #[test]
-fn a_catalog_snapshot_cannot_climb_its_ladder() {
-    let a = Fixture::new("ladder-climb-a");
-    let b = Fixture::new("ladder-climb-b");
+fn a_catalog_snapshot_cannot_price_wholesale_above_the_shelf() {
+    let a = Fixture::new("wholesale-high-a");
+    let b = Fixture::new("wholesale-high-b");
     seed_catalog(&a);
-    a.execute("INSERT INTO price_breaks (product_id, min_qty, price_minor) VALUES (10, 10, 400)");
 
-    // Hand-built rather than snapped, because a ladder that climbs is exactly
-    // what the snapshot reader has to refuse: ten units may not cost more
-    // than the shelf price.
+    // Hand-built rather than snapped, because a price that climbs above the
+    // shelf is exactly what the snapshot reader has to refuse.
     let mut snapshot = db::catalog_snapshot(a.db(), 0).expect("snapshot");
     snapshot
         .products
         .iter_mut()
         .find(|product| product.id == 10)
         .expect("tea")
-        .price_breaks = vec![PriceBreakDto {
-        min_qty: 10,
-        price_minor: 600,
-    }];
+        .wholesale_price_minor = Some(600);
 
     let error = db::apply_catalog_snapshot(b.db(), &snapshot).expect_err("must refuse");
     let message = format!("{error:#}");
-    assert!(message.contains("cannot be above"), "{message}");
+    assert!(message.contains("outside the shelf price"), "{message}");
     assert_eq!(
         b.scalar::<i64>("SELECT COUNT(*) FROM products"),
         0,

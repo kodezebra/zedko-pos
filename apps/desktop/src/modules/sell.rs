@@ -73,7 +73,7 @@ fn nearest_expiry(buckets: &[ExpiryBucket]) -> HashMap<i64, (i64, i64)> {
 }
 
 /// The extra facts a cashier may need before choosing a tile: pack price,
-/// quantity breaks, and the nearest expiry. Kept as hover text so the grid
+/// wholesale price, and the nearest expiry. Kept as hover text so the grid
 /// itself stays at a glance.
 fn product_detail(
     state: &State,
@@ -90,13 +90,8 @@ fn product_detail(
             state.money(price)
         ));
     }
-    if !product.tiers.is_empty() {
-        let breaks: Vec<String> = product
-            .tiers
-            .iter()
-            .map(|tier| format!("{}+ {}", tier.min_qty, state.money(tier.price_minor)))
-            .collect();
-        lines.push(format!("Breaks · {}", breaks.join(" · ")));
+    if let Some(price) = product.wholesale_price_minor {
+        lines.push(format!("Wholesale: {}", state.money(price)));
     }
     if let Some(&(days, on_hand)) = expiry.get(&product.id) {
         let when = match days {

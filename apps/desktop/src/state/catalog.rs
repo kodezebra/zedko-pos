@@ -48,34 +48,10 @@ pub struct ProductDraft {
     /// The shop's usual life for a delivery, as typed. A prefill for repacked
     /// goods only; the date printed on the pack always wins.
     pub shelf_life_days: String,
-    /// The loose-unit price breaks, in the order the operator added them. Each
-    /// row is text for the same reason the price is: half-typed is not wrong
-    /// yet.
-    pub tiers: Vec<TierDraft>,
+    /// The wholesale price of one loose unit, as typed. Text for the same
+    /// reason the shelf price is: half-typed is not wrong yet.
+    pub wholesale_price: String,
     pub error: Option<FieldError>,
-}
-
-/// How many price breaks the form offers. Three is enough for the shops this
-/// till serves — a small break, a box-sized break, and a wholesale break — and
-/// a cap keeps the modal's height fixed. More rungs are a pricing policy, not a
-/// price list, and belong in a spreadsheet the shop already understands.
-pub const MAX_PRICE_BREAKS: usize = 3;
-
-/// One price-break row in the product form.
-pub struct TierDraft {
-    /// The first loose-unit count the break applies to, as typed.
-    pub qty: String,
-    /// The price of one loose unit from that count up, as typed.
-    pub price: String,
-}
-
-impl TierDraft {
-    fn new() -> Self {
-        Self {
-            qty: String::new(),
-            price: String::new(),
-        }
-    }
 }
 
 impl ProductDraft {
@@ -97,23 +73,9 @@ impl ProductDraft {
             tracked: false,
             perishable: false,
             shelf_life_days: String::new(),
-            tiers: Vec::new(),
+            wholesale_price: String::new(),
             quick: true,
             error: None,
-        }
-    }
-
-    /// Add an empty break row, if the form has room for it.
-    pub fn add_tier(&mut self) {
-        if self.tiers.len() < MAX_PRICE_BREAKS {
-            self.tiers.push(TierDraft::new());
-        }
-    }
-
-    /// Drop one break row. The rest keep their order.
-    pub fn remove_tier(&mut self, index: usize) {
-        if index < self.tiers.len() {
-            self.tiers.remove(index);
         }
     }
 
@@ -410,14 +372,10 @@ impl State {
                 .and_then(|item| item.shelf_life_days)
                 .map(|days| days.to_string())
                 .unwrap_or_default(),
-            tiers: product
-                .tiers
-                .iter()
-                .map(|tier| TierDraft {
-                    qty: tier.min_qty.to_string(),
-                    price: plain_amount(tier.price_minor, self.currency),
-                })
-                .collect(),
+            wholesale_price: product
+                .wholesale_price_minor
+                .map(|price| plain_amount(price, self.currency))
+                .unwrap_or_default(),
             // Editing means the manager came to fix a specific setting, so
             // every field is on screen from the start.
             quick: false,
@@ -509,43 +467,30 @@ impl State {
             }
         };
 
-        // A break row is optional, and a row the operator left alone is not a
-        // row at all. Half a row is a mistake they can still see and fix.
-        let mut tiers = Vec::with_capacity(draft.tiers.len());
-        for row in &draft.tiers {
-            let qty_text = row.qty.trim();
-            let price_text = row.price.trim();
-            if qty_text.is_empty() && price_text.is_empty() {
-                continue;
-            }
-            if qty_text.is_empty() {
-                return self.editor_error(
-                    Field::Break,
-                    "A price break needs the quantity it starts at.",
-                );
-            }
-            if price_text.is_empty() {
-                return self.editor_error(Field::Break, "A price break needs a price.");
-            }
-            let min_qty = match qty_text.parse::<i64>() {
-                Ok(qty) if qty >= 2 => qty,
-                _ => {
-                    return self
-                        .editor_error(Field::Break, "A price break starts at two units or more.");
+        // A wholesale price is optional: a blank cell means the shop charges
+        // everyone the shelf price. A typed price has to be a real price, and
+        // it cannot undercut the shop by costing more than retail.
+        let wholesale_text = draft.wholesale_price.trim();
+        let wholesale_price_minor = if wholesale_text.is_empty() {
+            None
+        } else {
+            match Money::parse(wholesale_text, self.currency) {
+                Ok(amount) if amount.minor() < 0 => {
+                    return self.editor_error(
+                        Field::WholesalePrice,
+                        "A wholesale price cannot be negative.",
+                    );
                 }
-            };
-            let price_minor = match Money::parse(price_text, self.currency) {
-                Ok(price) if price.minor() >= 0 => price.minor(),
-                Ok(_) => {
-                    return self.editor_error(Field::Break, "A price break cannot be negative.");
+                Ok(amount) if amount.minor() > price_minor => {
+                    return self.editor_error(
+                        Field::WholesalePrice,
+                        "A wholesale price cannot be above the shelf price.",
+                    );
                 }
-                Err(error) => return self.editor_error(Field::Break, error.to_string()),
-            };
-            tiers.push(PriceTier {
-                min_qty,
-                price_minor,
-            });
-        }
+                Ok(amount) => Some(amount.minor()),
+                Err(error) => return self.editor_error(Field::WholesalePrice, error.to_string()),
+            }
+        };
 
         let barcode = (!barcode.is_empty()).then_some(barcode);
         let sku = (!sku.is_empty()).then_some(sku);
@@ -576,7 +521,7 @@ impl State {
             pack_size,
             pack_price_minor,
             pack_barcode: pack_barcode.as_deref(),
-            tiers: &tiers,
+            wholesale_price_minor,
         };
 
         let perishable = draft.perishable;
@@ -808,7 +753,7 @@ impl State {
                 pack_size: row.pack_size,
                 pack_price_minor: row.pack_price_minor,
                 pack_barcode: row.pack_barcode.as_deref(),
-                tiers: &row.tiers,
+                wholesale_price_minor: row.wholesale_price_minor,
             };
             let result = match target {
                 Some(id) => crate::db::update_product(&self.store, id, &fields).map(|()| id),
