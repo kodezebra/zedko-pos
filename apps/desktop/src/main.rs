@@ -1,3 +1,8 @@
+// An installed till is a GUI app. Without this, Windows gives the exe a
+// console subsystem and opens a cmd window beside the app. Debug builds keep
+// the console so a startup failure still has somewhere to print.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 //! Zedko POS.
 //!
 //! `main` wires crates together and nothing else. Product logic lives in the
