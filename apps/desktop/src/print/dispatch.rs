@@ -33,41 +33,75 @@ impl Route {
 
 /// Send `path` to the computer's printing path.
 ///
-/// A machine with no printer still gets a useful result: the PDF opens and
-/// the operator can print it from the viewer. A command that cannot start is
-/// the only error, and it is reported rather than hidden.
+/// A machine with no printer still gets a useful result: the PDF opens in the
+/// same viewer the Open PDF action uses, and the operator can print it from
+/// there. Only a failure to start *both* paths is an error, and it is reported
+/// in words the cashier can act on rather than hidden in a shell window.
 pub fn print_pdf(path: &Path) -> io::Result<Route> {
     #[cfg(target_os = "windows")]
     {
-        if let Ok(mut command) = print_verb(path) {
-            if command.spawn().is_ok() {
-                return Ok(Route::Printer);
-            }
+        if let Ok(command) = print_verb(path)
+            && command_succeeded(command)
+        {
+            return Ok(Route::Printer);
         }
-        viewer(path).spawn().map(|_| Route::Viewer)
+        open_viewer(path)
     }
     #[cfg(target_os = "macos")]
     {
         if let Some(printer) = default_printer() {
             let mut command = print_command(path);
             command.args(["-d", &printer]);
-            if command.spawn().is_ok() {
+            if command_succeeded(command) {
                 return Ok(Route::Printer);
             }
         }
-        viewer(path).spawn().map(|_| Route::Viewer)
+        open_viewer(path)
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
         if let Some(printer) = default_printer() {
             let mut command = print_command(path);
             command.args(["-d", &printer]);
-            if command.spawn().is_ok() {
+            if command_succeeded(command) {
                 return Ok(Route::Printer);
             }
         }
-        viewer(path).spawn().map(|_| Route::Viewer)
+        open_viewer(path)
     }
+}
+
+/// A command that starts is not a command that worked.
+///
+/// `Start-Process -Verb Print` on Windows is the case that matters: PowerShell
+/// starts, fails to find a Print verb for the file, and exits with an error.
+/// Checking only `spawn()` reported a successful print and swallowed the one
+/// useful fallback the operator had.
+fn command_succeeded(mut command: Command) -> bool {
+    command
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+/// Open the PDF through the same function as the Open PDF action, so a printer
+/// that is absent cannot leave the cashier with a different result.
+fn open_viewer(path: &Path) -> io::Result<Route> {
+    crate::print::receipt::open_in_viewer(path)
+        .map(|()| Route::Viewer)
+        .map_err(|error| viewer_error(path, error))
+}
+
+/// A viewer that also failed is the only case worth an error. Say what was
+/// tried, and keep the PDF on disk so the file is never lost.
+fn viewer_error(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(
+        error.kind(),
+        format!(
+            "no printer accepted the job and no PDF viewer could open {}: {error}",
+            path.display()
+        ),
+    )
 }
 
 /// `lp` is the CUPS command on Linux and macOS. The `-d` argument is added by
@@ -104,36 +138,15 @@ fn default_printer() -> Option<String> {
 
 /// The shell's Print verb works when a PDF handler registers one. Quoting
 /// stays in PowerShell so a path with spaces never becomes two arguments.
+/// `-ErrorAction Stop` makes a missing verb a failed exit code, which is what
+/// lets the caller fall back to the viewer instead of reporting a false print.
 #[cfg(target_os = "windows")]
 fn print_verb(path: &Path) -> io::Result<Command> {
     let quoted = path.to_string_lossy().replace('\'', "''");
-    let script = format!("Start-Process -FilePath '{quoted}' -Verb Print");
+    let script = format!("Start-Process -FilePath '{quoted}' -Verb Print -ErrorAction Stop");
     let mut command = Command::new("powershell");
     command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
     Ok(command)
-}
-
-/// Open the file in the registered PDF viewer. This is the same path the
-/// existing Open PDF action uses, so a fallback cannot behave in a new way.
-#[cfg(target_os = "windows")]
-fn viewer(path: &Path) -> Command {
-    let mut command = Command::new("cmd");
-    command.args(["/C", "start", ""]).arg(path);
-    command
-}
-
-#[cfg(target_os = "macos")]
-fn viewer(path: &Path) -> Command {
-    let mut command = Command::new("open");
-    command.arg(path);
-    command
-}
-
-#[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-fn viewer(path: &Path) -> Command {
-    let mut command = Command::new("xdg-open");
-    command.arg(path);
-    command
 }
 
 #[cfg(test)]
@@ -146,6 +159,35 @@ mod tests {
     fn a_route_says_whether_the_printer_took_the_job() {
         assert_eq!(Route::Printer.message(), "Sent to the printer.");
         assert!(Route::Viewer.message().contains("choose Print"));
+    }
+
+    #[test]
+    fn a_command_that_starts_but_fails_is_not_a_success() {
+        #[cfg(target_os = "windows")]
+        let failing = {
+            let mut command = Command::new("cmd");
+            command.args(["/C", "exit", "1"]);
+            command
+        };
+        #[cfg(not(target_os = "windows"))]
+        let failing = Command::new("false");
+
+        assert!(
+            !command_succeeded(failing),
+            "spawning is not the same as printing"
+        );
+    }
+
+    #[test]
+    fn a_failed_viewer_says_what_was_tried_and_keeps_the_file() {
+        let error = viewer_error(
+            Path::new("/tmp/receipt.pdf"),
+            io::Error::new(io::ErrorKind::NotFound, "the viewer is missing"),
+        );
+        let message = error.to_string();
+        assert!(message.contains("no printer accepted the job"), "{message}");
+        assert!(message.contains("receipt.pdf"), "{message}");
+        assert!(message.contains("the viewer is missing"), "{message}");
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -177,5 +219,9 @@ mod tests {
         assert_eq!(command.get_program(), OsStr::new("powershell"));
         let script = command.get_args().last().unwrap().to_string_lossy();
         assert!(script.contains("C:\\shop''s receipts\\receipt.pdf"));
+        assert!(
+            script.contains("-ErrorAction Stop"),
+            "a missing print verb must fail the command so the viewer can take over"
+        );
     }
 }
