@@ -20,8 +20,12 @@ pub struct PurchaseLineDraft {
     pub planned_qty: Option<i64>,
     pub cost: String,
     /// How many base units one ordered unit holds. Prefilled from the product
-    /// but editable: the shop may buy loose this week and a boxed pack next.
+    /// and locked to it until the operator asks to change it: a wrong here
+    /// silently multiplies received stock.
     pub pack_size: String,
+    /// Whether the operator opened the pack-size field. A plan whose saved
+    /// pack size already differs from the product stays editable too.
+    pub pack_size_override: bool,
     /// The date printed on the pack, as typed. Optional while planning, required
     /// when a perishable delivery is received.
     pub expires_on: String,
@@ -98,6 +102,7 @@ impl State {
                     .map(|cost| plain_amount(cost, currency))
                     .unwrap_or_default(),
                 pack_size: line.pack_size.to_string(),
+                pack_size_override: false,
                 expires_on: line.expires_on.clone().unwrap_or_default(),
             })
             .collect();
@@ -153,6 +158,7 @@ impl State {
                 .map(|cost| plain_amount(cost, currency))
                 .unwrap_or_default(),
             pack_size: pack_size.to_string(),
+            pack_size_override: false,
             // Typed from the pack at receiving time. One line per product: a
             // second delivery, even with a different date, is a second trip.
             expires_on: String::new(),
@@ -335,6 +341,7 @@ impl State {
                     .map(|cost| plain_amount(cost, currency))
                     .unwrap_or_default(),
                 pack_size: pack_size.to_string(),
+                pack_size_override: false,
                 expires_on: String::new(),
             });
         }

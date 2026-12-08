@@ -709,6 +709,7 @@ fn purchase_draft(
                 planned_qty: None,
                 cost: String::new(),
                 pack_size: "1".to_owned(),
+                pack_size_override: false,
                 expires_on: String::new(),
             })
             .collect(),
@@ -843,5 +844,86 @@ fn cost_detail_shows_the_last_cost_and_the_margin_it_leaves() {
     assert!(
         detail.contains("38% margin"),
         "margin is the share left: {detail}"
+    );
+}
+
+fn purchase_line(cost: &str, pack_size: &str) -> state::PurchaseLineDraft {
+    state::PurchaseLineDraft {
+        product_id: 1,
+        name: "Paracetamol".to_owned(),
+        qty: "1".to_owned(),
+        planned_qty: None,
+        cost: cost.to_owned(),
+        pack_size: pack_size.to_owned(),
+        pack_size_override: false,
+        expires_on: String::new(),
+    }
+}
+
+/// A shop that buys boxes of 100 at 1,600 but sells at 50 retail and 23
+/// wholesale needs both margins beside the cost, not just the shelf one.
+#[test]
+fn purchase_margin_shows_retail_and_wholesale() {
+    let mut medicine = product(1, "Paracetamol", None);
+    medicine.price_minor = 50;
+    medicine.wholesale_price_minor = Some(23);
+
+    assert_eq!(
+        purchases::line_margin(Some(&medicine), Some(1_600), 100).as_deref(),
+        Some("68% retail · 30% wholesale")
+    );
+    medicine.wholesale_price_minor = None;
+    assert_eq!(
+        purchases::line_margin(Some(&medicine), Some(1_600), 100).as_deref(),
+        Some("68% margin")
+    );
+}
+
+/// The cost box is ambiguous until the line says what one purchase unit is.
+#[test]
+fn cost_explanation_names_the_box_and_the_unit_cost() {
+    let line = purchase_line("1600", "100");
+    let medicine = product(1, "Paracetamol", None);
+
+    let text =
+        purchases::cost_explanation(&line, Some(&medicine), Some(1_600), money::Currency::UGX)
+            .expect("a box line has an explanation");
+    assert!(text.contains("one box of 100 unit"), "{text}");
+    assert!(text.contains("USh 1600 ÷ 100 = USh 16 per unit"), "{text}");
+
+    let loose = purchase_line("16", "1");
+    assert_eq!(
+        purchases::cost_explanation(&loose, Some(&medicine), Some(16), money::Currency::UGX),
+        None,
+        "a loose line needs no arithmetic"
+    );
+}
+
+/// Typing the per-tablet price into a box line is the mistake the old label
+/// invited. Flag it against the last box price, without blocking the sale.
+#[test]
+fn a_per_unit_cost_in_a_box_line_is_flagged() {
+    let mut item = stock_item(1, "Paracetamol", "Pain Relief", false);
+    item.pack_size = 100;
+    item.unit_label = "tablet".to_owned();
+    item.cost_milli = Some(16_000); // 16 per tablet, 1,600 per box
+
+    let line = purchase_line("16", "100");
+    let hint = purchases::cost_mixup_hint(&line, Some(&item), Some(16), money::Currency::UGX)
+        .expect("a per-tablet figure in a box line is flagged");
+    assert!(hint.contains("one tablet"), "{hint}");
+    assert!(hint.contains("USh 1600"), "{hint}");
+
+    let box_cost = purchase_line("1600", "100");
+    assert_eq!(
+        purchases::cost_mixup_hint(&box_cost, Some(&item), Some(1_600), money::Currency::UGX,),
+        None,
+        "the right figure is not nagged"
+    );
+
+    assert_eq!(
+        purchases::cost_mixup_hint(&line, None, Some(16), money::Currency::UGX),
+        None,
+        "a product with no purchase history is never nagged"
     );
 }

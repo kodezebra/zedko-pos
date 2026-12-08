@@ -154,6 +154,7 @@ fn a_trip_planned_at_the_market_is_received_in_one_go() {
             planned_qty: None,
             cost: "500".to_owned(),
             pack_size: "1".to_owned(),
+            pack_size_override: false,
             expires_on: String::new(),
         });
 
@@ -196,6 +197,7 @@ fn receiving_asks_for_a_second_press() {
             planned_qty: None,
             cost: String::new(),
             pack_size: "1".to_owned(),
+            pack_size_override: false,
             expires_on: String::new(),
         });
 
@@ -254,6 +256,7 @@ fn an_unsaved_trip_can_count_a_line_at_zero() {
                 planned_qty: None,
                 cost: String::new(),
                 pack_size: "1".to_owned(),
+                pack_size_override: false,
                 expires_on: String::new(),
             });
     }
@@ -313,6 +316,7 @@ fn a_received_trip_keeps_the_difference_between_plan_and_count() {
                 planned_qty: None,
                 cost: "500".to_owned(),
                 pack_size: "1".to_owned(),
+                pack_size_override: false,
                 expires_on: String::new(),
             });
     }
