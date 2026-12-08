@@ -126,13 +126,14 @@ try up to fifteen minutes. The till locks itself after five idle minutes
 
 Everything lives in one file on this computer:
 
-```
-~/.local/share/pos/pos.db
-```
+- Linux: `~/.local/share/pos/pos.db`
+- Windows: `%APPDATA%\pos\data\pos.db`
 
-To back up the shop, close the app and copy that file. To start over with an
-empty till, delete it — that takes the staff list with it, and the next launch
-sets the till up from scratch. Nothing is sent anywhere.
+Backups sit beside it in `backups/` under the same folder. To back up the shop,
+close the app and copy that file. To start over with an empty till, delete it —
+that takes the staff list with it, and the next launch sets the till up from
+scratch. Nothing is sent anywhere. Uninstalling the app does not delete this
+folder.
 
 PINs and passwords are stored in that file as hashes, never in the clear. The
 first launch shows a one-time recovery code: write it down and keep it away from

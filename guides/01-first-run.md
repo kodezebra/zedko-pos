@@ -42,8 +42,10 @@ else asks for a one-minute approval. Nobody shares a password."
 
 ## Fallback
 
-If the recovery code is lost during rehearsal, delete the demo database and
-start again: close the app, then `rm -rf ~/.local/share/pos ~/.config/pos`.
+If the recovery code is lost during rehearsal, delete the demo data and start
+again. Linux: close the app, then `rm -rf ~/.local/share/pos ~/.config/pos`.
+Windows: `Stop-Process -Name zedko-pos -ErrorAction SilentlyContinue`, then
+`Remove-Item -Recurse -Force "$env:APPDATA\pos"`.
 
 ## Snapshot
 

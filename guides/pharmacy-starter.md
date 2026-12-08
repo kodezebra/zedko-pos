@@ -63,11 +63,14 @@ the nearest 100 in UGX **at payment**, not in the product price.
    queue and syncs when the till returns. Only single-cash-tender sales sync
    automatically; mobile-money and credit sales stay on the Queue screen for
    confirmation on the till.
-6. If the phone cannot reach the till, use **Allow port** in Settings → Scanner
-   (the till runs `pkexec firewall-cmd` or `pkexec ufw` after the OS asks for the
-   administrator password). Do **not** port-forward the listener or put the till
-   on an untrusted network. Scans are ignored while the till is locked or a
-   dialog is open, and anyone who can see the pairing screen can pair a phone.
+6. On Linux, if the phone cannot reach the till, use **Allow port** in Settings →
+   Scanner (the till runs `pkexec firewall-cmd` or `pkexec ufw` after the OS asks
+   for the administrator password). On Windows there is no **Allow port**
+   control: Windows prompts on first listen, so allow `zedko-pos.exe` through
+   **Windows Defender Firewall → Allow an app → Private networks** if that
+   prompt was dismissed. Do **not** port-forward the listener or put the till on
+   an untrusted network. Scans are ignored while the till is locked or a dialog
+   is open, and anyone who can see the pairing screen can pair a phone.
 
 **Unknown barcode:** scanning a code with no product opens the "No product
 matches" path on the till → **Add product** with the barcode prefilled. Set the

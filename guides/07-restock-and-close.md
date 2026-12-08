@@ -33,8 +33,9 @@ in as `Joy` (manager) for the close.
    average basket, margin), the **By person** table and **Top items**. Compare
    Top items with the **Low stock** filter in Catalog.
 7. `F2` → **Transactions → Export** to a folder, then **Settings → Terminal →
-   Back up now**. Show that `~/.local/share/pos/backups` holds the newest
-   copies (ten kept).
+   Back up now**. Show the newest copies (ten kept):
+   `~/.local/share/pos/backups` on Linux, `%APPDATA%\pos\data\backups` on
+   Windows.
 8. `Ctrl+L`. The cart survives; whoever opens the till next signs in cleanly.
    The app can simply be quit — nothing unsaved is at risk except a live cart.
 
@@ -59,9 +60,10 @@ export folder cannot be opened, use the till's own picker — it always works.
 
 ## Reset for the next client
 
-Close the app, delete `~/.local/share/pos`, `~/.config/pos` and `~/.cache/pos`,
-and start at [00-demo-prep.md](00-demo-prep.md). To revisit a chapter, restore
-its snapshot from guide 00 instead.
+Close the app and delete its data: on Linux `~/.local/share/pos`, `~/.config/pos`
+and `~/.cache/pos`; on Windows `%APPDATA%\pos` and `%LOCALAPPDATA%\pos` (see the
+PowerShell commands in [00-demo-prep.md](00-demo-prep.md)). Then start at guide
+00. To revisit a chapter, restore its snapshot from guide 00 instead.
 
 **Next:** end of demo. Return to [DEMO.md](DEMO.md) for a fast second run, or
 [README.md](README.md) for the product tables.
