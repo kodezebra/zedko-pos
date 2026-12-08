@@ -595,21 +595,17 @@ fn the_page_bar_fits_its_search_and_its_actions_on_one_row() {
 
 #[test]
 fn product_form_summaries_show_only_what_is_set() {
-    assert_eq!(pack_summary("1", "", "", ""), "Loose only");
+    assert_eq!(pack_summary("1", "", ""), "Loose only");
     assert_eq!(wholesale_summary(""), "None");
     assert_eq!(expiry_summary(false, false, ""), "Needs Inventory tracking");
 }
 
 #[test]
 fn product_form_summaries_describe_hidden_details() {
-    assert_eq!(
-        pack_summary("20", "2,800", "box-1", ""),
-        "Pack of 20 · 2,800 · 1 barcode"
-    );
-    assert_eq!(
-        pack_summary("12", "", "box-1", "unit-1"),
-        "Pack of 12 · 2 barcodes"
-    );
+    // The box barcode is kept for scanners but never shown in the editor, so
+    // the summary counts only the code a cashier can see and type.
+    assert_eq!(pack_summary("20", "2,800", ""), "Pack of 20 · 2,800");
+    assert_eq!(pack_summary("12", "", "unit-1"), "Pack of 12 · barcode");
     assert_eq!(wholesale_summary(" 450 "), "450");
     assert_eq!(expiry_summary(true, false, ""), "Undated stock");
     assert_eq!(expiry_summary(true, true, ""), "Dates every delivery");

@@ -838,10 +838,6 @@ pub(super) fn product_identity(
         detail.push_str(" · ");
         detail.push_str(barcode);
     }
-    if let Some(barcode) = &product.pack_barcode {
-        detail.push_str(" · ");
-        detail.push_str(barcode);
-    }
     if let Some(cost) = cost {
         detail.push_str(" · ");
         detail.push_str(cost);
@@ -908,18 +904,10 @@ pub(super) fn cost_detail(product: &Product, currency: money::Currency) -> Optio
 }
 
 /// Short label for the collapsed Pack & barcodes section.
-pub(super) fn pack_summary(
-    pack_size: &str,
-    pack_price: &str,
-    pack_barcode: &str,
-    barcode: &str,
-) -> String {
+pub(super) fn pack_summary(pack_size: &str, pack_price: &str, barcode: &str) -> String {
     let size = pack_size.trim();
     let has_pack = size.parse::<i64>().map(|size| size > 1).unwrap_or(false);
-    let barcodes = [pack_barcode, barcode]
-        .iter()
-        .filter(|value| !value.trim().is_empty())
-        .count();
+    let has_barcode = !barcode.trim().is_empty();
 
     let mut parts = Vec::new();
     if has_pack {
@@ -931,11 +919,8 @@ pub(super) fn pack_summary(
     } else {
         parts.push("Loose only".to_owned());
     }
-    if barcodes > 0 {
-        parts.push(format!(
-            "{barcodes} {}",
-            if barcodes == 1 { "barcode" } else { "barcodes" }
-        ));
+    if has_barcode {
+        parts.push("barcode".to_owned());
     }
     parts.join(" · ")
 }
@@ -1294,12 +1279,7 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                 ui.add_space(SPACING.md);
                 let pack_heading = components::semibold(format!(
                     "Pack & barcodes · {}",
-                    pack_summary(
-                        &draft.pack_size,
-                        &draft.pack_price,
-                        &draft.pack_barcode,
-                        &draft.barcode
-                    )
+                    pack_summary(&draft.pack_size, &draft.pack_price, &draft.barcode)
                 ))
                 .size(TYPE.body);
                 egui::CollapsingHeader::new(pack_heading)
@@ -1343,15 +1323,7 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                         );
                         components::caption(
                             ui,
-                            "Set to 1 if you sell only loose items — the pack price and pack \
-                             barcode are then ignored.",
-                        );
-
-                        ui.add_space(SPACING.sm);
-                        components::field_label(ui, "Pack barcode (optional)");
-                        ui.add_space(SPACING.xs);
-                        text_field(ui, &mut draft.pack_barcode, "On the box", 350.0).on_hover_text(
-                            format!("Scanning this code adds one sealed pack of {each}."),
+                            "Set to 1 if you sell only loose items — the pack price is then ignored.",
                         );
                         inline_error(ui, draft.error.as_ref(), state::Field::PackBarcode);
                     });
