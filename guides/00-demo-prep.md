@@ -22,12 +22,16 @@
    ```
    On Windows the database is `%APPDATA%\pos\data\pos.db`, settings are in
    `%APPDATA%\pos\config\`, and the cache is `%LOCALAPPDATA%\pos\cache\`.
-3. **Prepare the license.** You need a valid demo key and the server address it
-   belongs to. The binary defaults to `http://127.0.0.1:8787`; if your key is on
-   another server, paste that address into **Settings → License** before
-   activating. Confirm the card reads **Active**. A till with no token is not
-   locked, so the demo can run without activation — but the client will ask, so
-   test it here.
+3. **Prepare the license.** You need a valid demo key. The hosted service is
+   `https://zedko-license.kodezebra.workers.dev`, with its admin page at
+   `https://zedko-license.kodezebra.workers.dev/admin`. A local test server runs
+   at `http://127.0.0.1:8787` with its admin at `/admin`. The binary still
+   defaults to the local address, so in **Settings → License** put the **base
+   URL** `https://zedko-license.kodezebra.workers.dev` in **Server** and press
+   **Save** — not the `/admin` address, which would make activation requests
+   404. Confirm the card reads **Active**. A till with no token is not locked,
+   so the demo can run without activation — but the client will ask, so test it
+   here.
 4. **Prepare the phone.** Install the signed `zedko-companion-<version>.apk`
    from the same release page and put it on the same Wi-Fi as the till. Do not
    port-forward the scanner port. If no phone is available, plan to type

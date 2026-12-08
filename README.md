@@ -188,8 +188,10 @@ The first launch sets up the till: owner password, one-time recovery code,
 currency, shop name, staff and products. See [USER_GUIDE.md](USER_GUIDE.md),
 "First day". Activation codes are issued through the
 [project site](https://kodezebra.github.io/zedko-pos/#get-it); paste yours in
-**Settings → License**. If a server address came with the code, enter it there
-too.
+**Settings → License**. The hosted license server is
+`https://zedko-license.kodezebra.workers.dev` — enter that base URL in the
+**Server** field and Save. Do not paste the `/admin` address; that page is for
+issuing keys, not for the till. Local development uses `http://127.0.0.1:8787`.
 
 Everything is stored on the computer in `~/.local/share/pos/pos.db` on Linux;
 close the app and copy that file to back it up. The app checks for new releases
