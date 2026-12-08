@@ -843,6 +843,28 @@ fn cost_detail_shows_the_last_cost_and_the_margin_it_leaves() {
     );
 }
 
+#[test]
+fn a_low_stock_line_explains_its_suggested_quantity() {
+    let mut item = stock_item(1, "Paracetamol", "Pain Relief", false);
+    item.on_hand = 10;
+    item.low_stock = 200;
+    item.target_stock = Some(1_000);
+    item.pack_size = 100;
+    item.unit_label = "tablet".to_owned();
+
+    assert_eq!(
+        purchases::suggested_note(&item).as_deref(),
+        Some("Suggested 10 packs · 990 tablet short of 1000")
+    );
+
+    item.on_hand = 1_000;
+    assert_eq!(
+        purchases::suggested_note(&item),
+        None,
+        "a stocked product needs no explanation"
+    );
+}
+
 fn purchase_line(cost: &str, pack_size: &str) -> state::PurchaseLineDraft {
     state::PurchaseLineDraft {
         product_id: 1,

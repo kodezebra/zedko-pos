@@ -903,6 +903,17 @@ pub(super) fn cost_detail(product: &Product, currency: money::Currency) -> Optio
     Some(detail)
 }
 
+/// The one pack fact a shop needs even in the simple form: how many loose
+/// units arrive in a box. It stays visible in both views; only the pack price
+/// is tucked away behind More details.
+fn pack_size_field(ui: &mut egui::Ui, draft: &mut state::ProductDraft, each: &str) {
+    components::field_label(ui, &format!("Units per pack ({each})"));
+    ui.add_space(SPACING.xs);
+    text_field(ui, &mut draft.pack_size, "1", 90.0)
+        .on_hover_text(format!("How many {each} are in one sealed box."));
+    inline_error(ui, draft.error.as_ref(), state::Field::PackSize);
+}
+
 /// Short label for the collapsed Pack & barcodes section.
 pub(super) fn pack_summary(pack_size: &str, pack_price: &str, barcode: &str) -> String {
     let size = pack_size.trim();
@@ -1219,6 +1230,15 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                 text_field(ui, &mut draft.barcode, "Scanned or typed", 350.0);
                 inline_error(ui, draft.error.as_ref(), state::Field::Barcode);
 
+                // Pack size is needed when goods arrive, not just when a whole
+                // box is sold, so it stays in the simple form too.
+                ui.add_space(SPACING.md);
+                pack_size_field(ui, draft, &each);
+                components::caption(
+                    ui,
+                    &format!("How many {each} arrive in one box — used when stock is received."),
+                );
+
                 // Everything below is configuration a manager can add after the
                 // product already exists and sells. Hiding it is a view choice only;
                 // the draft keeps its values and `write_product` still sees them.
@@ -1286,33 +1306,18 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                     .id_salt("pos_product_pack")
                     .show(ui, |ui| {
                         ui.add_space(SPACING.xs);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = SPACING.md;
-
-                            ui.vertical(|ui| {
-                                components::field_label(ui, &format!("Units per pack ({each})"));
-                                ui.add_space(SPACING.xs);
-                                text_field(ui, &mut draft.pack_size, "1", 90.0).on_hover_text(
-                                    format!("How many {each} are in one sealed box."),
-                                );
-                                inline_error(ui, draft.error.as_ref(), state::Field::PackSize);
-                            });
-
-                            ui.vertical(|ui| {
-                                let size = draft.pack_size.trim().parse::<i64>().unwrap_or(1).max(1);
-                                let pack_label = count_label(size, &each);
-                                components::field_label(
-                                    ui,
-                                    &format!("Pack price ({pack_label}, {})", currency.code()),
-                                );
-                                ui.add_space(SPACING.xs);
-                                text_field(ui, &mut draft.pack_price, "Whole box, e.g. 2800", 130.0)
-                                    .on_hover_text(format!(
-                                        "Total price of the whole sealed box, not one {each}."
-                                    ));
-                                inline_error(ui, draft.error.as_ref(), state::Field::PackPrice);
-                            });
-                        });
+                        let size = draft.pack_size.trim().parse::<i64>().unwrap_or(1).max(1);
+                        let pack_label = count_label(size, &each);
+                        components::field_label(
+                            ui,
+                            &format!("Pack price ({pack_label}, {})", currency.code()),
+                        );
+                        ui.add_space(SPACING.xs);
+                        text_field(ui, &mut draft.pack_price, "Whole box, e.g. 2800", 130.0)
+                            .on_hover_text(format!(
+                                "Total price of the whole sealed box, not one {each}."
+                            ));
+                        inline_error(ui, draft.error.as_ref(), state::Field::PackPrice);
                         ui.add_space(SPACING.xs);
                         components::caption(
                             ui,

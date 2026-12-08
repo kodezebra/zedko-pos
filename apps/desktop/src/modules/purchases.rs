@@ -336,6 +336,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                         margin: line_margin(product, cost, pack_size),
                         explanation: cost_explanation(line, product, cost, currency),
                         mixup: cost_mixup_hint(line, stock, cost, currency),
+                        suggestion: stock.and_then(suggested_note),
                         product_pack_size: product.map(|item| item.pack_size).unwrap_or(1),
                         unit_label: product
                             .map(|item| item.unit_label.clone())
@@ -480,7 +481,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                         // says so with the one symbol that reads as arithmetic:
                         // 12 x 2,000. The name keeps whatever is left.
                         let (_, removed) = egui::containers::Sides::new()
-                            .height(58.0)
+                            .height(74.0)
                             .shrink_left()
                             .truncate()
                             .show(
@@ -496,6 +497,9 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                         }
                                         if let Some(margin) = hint.margin.as_deref() {
                                             components::caption(ui, margin);
+                                        }
+                                        if let Some(suggestion) = hint.suggestion.as_deref() {
+                                            components::caption(ui, suggestion);
                                         }
                                         if let Some(mixup) = hint.mixup.as_deref() {
                                             components::caption(ui, mixup);
@@ -982,6 +986,7 @@ struct LineHelp {
     margin: Option<String>,
     explanation: Option<String>,
     mixup: Option<String>,
+    suggestion: Option<String>,
     product_pack_size: i64,
     unit_label: String,
 }
@@ -1040,6 +1045,30 @@ pub(super) fn cost_explanation(
         "Cost is for one box of {size} {each} · {} ÷ {size} = {} per {each}",
         Money::new(cost, currency).format(),
         Money::new(per, currency).format()
+    ))
+}
+
+/// Why a low-stock item is on the list, in the units the shop buys. The
+/// quantity itself is only a suggestion; the arithmetic behind it is what the
+/// cashier needs at the market, so say it beside the line.
+pub(super) fn suggested_note(item: &StockItem) -> Option<String> {
+    if !item.needs_restock() {
+        return None;
+    }
+    let size = item.pack_size.max(1);
+    let units = item.suggested();
+    let target = item.target();
+    if size <= 1 {
+        return Some(format!(
+            "Suggested {units} {} · {units} short of {target}",
+            item.unit_label
+        ));
+    }
+    let qty = (units + size - 1) / size;
+    Some(format!(
+        "Suggested {qty} {} · {units} {} short of {target}",
+        if qty == 1 { "pack" } else { "packs" },
+        item.unit_label
     ))
 }
 
