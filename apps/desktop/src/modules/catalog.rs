@@ -838,10 +838,6 @@ pub(super) fn product_identity(
         detail.push_str(" · ");
         detail.push_str(barcode);
     }
-    if let Some(barcode) = &product.pack_barcode {
-        detail.push_str(" · ");
-        detail.push_str(barcode);
-    }
     if let Some(cost) = cost {
         detail.push_str(" · ");
         detail.push_str(cost);
@@ -907,19 +903,22 @@ pub(super) fn cost_detail(product: &Product, currency: money::Currency) -> Optio
     Some(detail)
 }
 
+/// The one pack fact a shop needs even in the simple form: how many loose
+/// units arrive in a box. It stays visible in both views; only the pack price
+/// is tucked away behind More details.
+fn pack_size_field(ui: &mut egui::Ui, draft: &mut state::ProductDraft, each: &str) {
+    components::field_label(ui, &format!("Units per pack ({each})"));
+    ui.add_space(SPACING.xs);
+    text_field(ui, &mut draft.pack_size, "1", 90.0)
+        .on_hover_text(format!("How many {each} are in one sealed box."));
+    inline_error(ui, draft.error.as_ref(), state::Field::PackSize);
+}
+
 /// Short label for the collapsed Pack & barcodes section.
-pub(super) fn pack_summary(
-    pack_size: &str,
-    pack_price: &str,
-    pack_barcode: &str,
-    barcode: &str,
-) -> String {
+pub(super) fn pack_summary(pack_size: &str, pack_price: &str, barcode: &str) -> String {
     let size = pack_size.trim();
     let has_pack = size.parse::<i64>().map(|size| size > 1).unwrap_or(false);
-    let barcodes = [pack_barcode, barcode]
-        .iter()
-        .filter(|value| !value.trim().is_empty())
-        .count();
+    let has_barcode = !barcode.trim().is_empty();
 
     let mut parts = Vec::new();
     if has_pack {
@@ -931,11 +930,8 @@ pub(super) fn pack_summary(
     } else {
         parts.push("Loose only".to_owned());
     }
-    if barcodes > 0 {
-        parts.push(format!(
-            "{barcodes} {}",
-            if barcodes == 1 { "barcode" } else { "barcodes" }
-        ));
+    if has_barcode {
+        parts.push("barcode".to_owned());
     }
     parts.join(" · ")
 }
@@ -1234,6 +1230,15 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                 text_field(ui, &mut draft.barcode, "Scanned or typed", 350.0);
                 inline_error(ui, draft.error.as_ref(), state::Field::Barcode);
 
+                // Pack size is needed when goods arrive, not just when a whole
+                // box is sold, so it stays in the simple form too.
+                ui.add_space(SPACING.md);
+                pack_size_field(ui, draft, &each);
+                components::caption(
+                    ui,
+                    &format!("How many {each} arrive in one box — used when stock is received."),
+                );
+
                 // Everything below is configuration a manager can add after the
                 // product already exists and sells. Hiding it is a view choice only;
                 // the draft keeps its values and `write_product` still sees them.
@@ -1294,45 +1299,25 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                 ui.add_space(SPACING.md);
                 let pack_heading = components::semibold(format!(
                     "Pack & barcodes · {}",
-                    pack_summary(
-                        &draft.pack_size,
-                        &draft.pack_price,
-                        &draft.pack_barcode,
-                        &draft.barcode
-                    )
+                    pack_summary(&draft.pack_size, &draft.pack_price, &draft.barcode)
                 ))
                 .size(TYPE.body);
                 egui::CollapsingHeader::new(pack_heading)
                     .id_salt("pos_product_pack")
                     .show(ui, |ui| {
                         ui.add_space(SPACING.xs);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = SPACING.md;
-
-                            ui.vertical(|ui| {
-                                components::field_label(ui, &format!("Units per pack ({each})"));
-                                ui.add_space(SPACING.xs);
-                                text_field(ui, &mut draft.pack_size, "1", 90.0).on_hover_text(
-                                    format!("How many {each} are in one sealed box."),
-                                );
-                                inline_error(ui, draft.error.as_ref(), state::Field::PackSize);
-                            });
-
-                            ui.vertical(|ui| {
-                                let size = draft.pack_size.trim().parse::<i64>().unwrap_or(1).max(1);
-                                let pack_label = count_label(size, &each);
-                                components::field_label(
-                                    ui,
-                                    &format!("Pack price ({pack_label}, {})", currency.code()),
-                                );
-                                ui.add_space(SPACING.xs);
-                                text_field(ui, &mut draft.pack_price, "Whole box, e.g. 2800", 130.0)
-                                    .on_hover_text(format!(
-                                        "Total price of the whole sealed box, not one {each}."
-                                    ));
-                                inline_error(ui, draft.error.as_ref(), state::Field::PackPrice);
-                            });
-                        });
+                        let size = draft.pack_size.trim().parse::<i64>().unwrap_or(1).max(1);
+                        let pack_label = count_label(size, &each);
+                        components::field_label(
+                            ui,
+                            &format!("Pack price ({pack_label}, {})", currency.code()),
+                        );
+                        ui.add_space(SPACING.xs);
+                        text_field(ui, &mut draft.pack_price, "Whole box, e.g. 2800", 130.0)
+                            .on_hover_text(format!(
+                                "Total price of the whole sealed box, not one {each}."
+                            ));
+                        inline_error(ui, draft.error.as_ref(), state::Field::PackPrice);
                         ui.add_space(SPACING.xs);
                         components::caption(
                             ui,
@@ -1343,15 +1328,7 @@ pub fn product_editor_modal(ctx: &egui::Context, state: &mut State) {
                         );
                         components::caption(
                             ui,
-                            "Set to 1 if you sell only loose items — the pack price and pack \
-                             barcode are then ignored.",
-                        );
-
-                        ui.add_space(SPACING.sm);
-                        components::field_label(ui, "Pack barcode (optional)");
-                        ui.add_space(SPACING.xs);
-                        text_field(ui, &mut draft.pack_barcode, "On the box", 350.0).on_hover_text(
-                            format!("Scanning this code adds one sealed pack of {each}."),
+                            "Set to 1 if you sell only loose items — the pack price is then ignored.",
                         );
                         inline_error(ui, draft.error.as_ref(), state::Field::PackBarcode);
                     });
