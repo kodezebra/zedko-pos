@@ -62,9 +62,29 @@ product form.
 | HDMI cable 2 m | Accessories | 12,000 |
 | Wireless mouse | Computing | 28,000 |
 
+## Where the till keeps its data
+
+| | Linux | Windows |
+|---|---|---|
+| Database, backups, logs | `~/.local/share/pos/` | `%APPDATA%\pos\data\` |
+| Settings and preferences | `~/.config/pos/` | `%APPDATA%\pos\config\` |
+| Cache | `~/.cache/pos/` | `%LOCALAPPDATA%\pos\cache\` |
+
+The live database is `pos.db` in the first row's folder; backups are in
+`backups/` beside it and the log is `logs/pos.log`. Uninstalling the Windows app
+(Settings → Apps → Zedko POS → Uninstall, or
+`%ProgramFiles%\Zedko POS\unins000.exe`) removes only the program — the data
+folder stays.
+
 ## Reset between runs
 
-Never demo on a real shop's database. With the app closed, remove
-`~/.local/share/pos`, `~/.config/pos` and `~/.cache/pos` and start at guide 00.
-Guide 00 also explains how to save and restore a snapshot so you can jump to a
-later chapter without replaying everything.
+Never demo on a real shop's database. Close the app and delete the three Linux
+folders above, or on Windows in PowerShell:
+
+```powershell
+Stop-Process -Name zedko-pos -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:APPDATA\pos", "$env:LOCALAPPDATA\pos" -ErrorAction SilentlyContinue
+```
+
+Then start at guide 00. Guide 00 also explains how to save and restore a
+snapshot so you can jump to a later chapter without replaying everything.

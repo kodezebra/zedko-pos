@@ -47,9 +47,12 @@ as a secret."
 ## Fallback
 
 No phone available? Type `6002000000002` into Sell's search field on the till
-and press Enter. If the phone cannot reach the till, use **Allow port** in
-Settings → Scanner (the OS asks for the administrator password before the
-firewall rule is added). Never port-forward the listener.
+and press Enter. On Linux, if the phone cannot reach the till, use **Allow port**
+in Settings → Scanner (the OS asks for the administrator password before the
+firewall rule is added). On Windows there is no **Allow port** control: Windows
+prompts on the first listen, so allow `zedko-pos.exe` through **Windows Defender
+Firewall → Allow an app → Private networks** if that prompt was dismissed. Never
+port-forward the listener.
 
 ## Snapshot
 

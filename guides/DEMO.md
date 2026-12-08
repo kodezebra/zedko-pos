@@ -80,6 +80,13 @@ cloud. The till keeps selling if the internet is down."
 
 ## Reset before the next client
 
-Close the app, delete `~/.local/share/pos`, `~/.config/pos` and `~/.cache/pos`,
-then start at step 1. To jump to a later chapter, restore the matching snapshot
+Close the app. Linux: delete `~/.local/share/pos`, `~/.config/pos` and
+`~/.cache/pos`. Windows (PowerShell):
+
+```powershell
+Stop-Process -Name zedko-pos -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:APPDATA\pos", "$env:LOCALAPPDATA\pos" -ErrorAction SilentlyContinue
+```
+
+Then start at step 1. To jump to a later chapter, restore the matching snapshot
 from [00-demo-prep.md](00-demo-prep.md).
