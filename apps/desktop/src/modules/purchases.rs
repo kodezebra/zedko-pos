@@ -186,6 +186,10 @@ const PICKER_PANE_SHARE: f32 = 0.34;
 const PICKER_PANE_MIN: f32 = 300.0;
 const PICKER_PANE_MAX: f32 = 400.0;
 const LINES_PANE_MIN: f32 = 380.0;
+/// The count, cost, pack and trash controls own a fixed slice of a line row.
+/// Without a width of their own they measure as wide as the row and squeeze
+/// the product name down to an ellipsis.
+const LINE_FIELDS_WIDTH: f32 = 360.0;
 
 /// The read-only lists a purchase form is built from, assembled once per frame.
 ///
@@ -546,7 +550,10 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                 },
                                 |ui| {
                                     let mut removed = false;
-                                    ui.vertical(|ui| {
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(LINE_FIELDS_WIDTH, row_height),
+                                        egui::Layout::top_down(egui::Align::Center),
+                                        |ui| ui.vertical(|ui| {
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
@@ -627,7 +634,8 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                                 |ui| components::caption(ui, cost),
                                             );
                                         }
-                                    });
+                                        }),
+                                    );
                                     removed
                                 },
                             );
