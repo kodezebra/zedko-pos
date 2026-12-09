@@ -350,7 +350,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                         .find(|item| item.product_id == line.product_id);
                     LineHelp {
                         margin: line_margin(product, cost, pack_size),
-                        count: count_badge(line, product),
+                        count: count_explanation(line, product),
                         cost: cost_explanation(line, product, cost, currency),
                         mixup: cost_mixup_hint(line, stock, cost, currency),
                         suggestion: stock.and_then(suggested_note),
@@ -504,11 +504,11 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                             },
                         );
                     for (index, line) in draft.lines.iter_mut().enumerate() {
-                        // The count is a badge on the name, not another caption:
-                        // it belongs to the product the cashier is looking at.
-                        // The cost division sits under the numbers it explains.
-                        // Give the row room for whichever captions are present,
-                        // so typing a count never clips a hint mid-keystroke.
+                        // The count is its own line under the product name: the
+                        // long combined caption is what made a pack row hard to
+                        // read. The cost division sits under the numbers it
+                        // explains. Give the row room for whichever captions are
+                        // present, so typing a count never clips a hint mid-key.
                         let facts = help.get(index);
                         let dated = derived.perishable().contains(&line.product_id);
                         let extra_lines = usize::from(facts.is_some_and(|f| f.count.is_some()))
@@ -525,17 +525,14 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                             .show(
                                 ui,
                                 |ui| {
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.label(components::semibold(&line.name).size(TYPE.body));
-                                        if let Some(count) = facts.and_then(|f| f.count.as_deref()) {
-                                            let palette = theme::current(ui.ctx());
-                                            components::badge(ui, count, palette.text_muted);
-                                        }
-                                    });
+                                    ui.label(components::semibold(&line.name).size(TYPE.body));
                                     if let Some(planned) = line.planned_qty {
                                         components::caption(ui, &format!("Planned {planned}"));
                                     }
                                     if let Some(facts) = facts {
+                                        if let Some(count) = facts.count.as_deref() {
+                                            components::caption(ui, count);
+                                        }
                                         if let Some(margin) = facts.margin.as_deref() {
                                             components::caption(ui, margin);
                                         }
@@ -1065,7 +1062,7 @@ pub fn supplier_payment_modal(ctx: &egui::Context, state: &mut State) {
 /// What the page needs beside a line before it borrows the draft mutably.
 struct LineHelp {
     margin: Option<String>,
-    /// The pack conversion, pinned to the product name: `3 × 10 = 30 tablets`.
+    /// The pack conversion, on its own line under the product name: `3 × 10 = 30 tablets`.
     count: Option<String>,
     /// The per-unit cost conversion, under the cost field: `500 per tablet`.
     cost: Option<String>,
@@ -1105,11 +1102,11 @@ pub(super) fn line_margin(
     Some(format!("{margin}% retail · {trade}% wholesale"))
 }
 
-/// The pack conversion, pinned to the product name: `3 × 10 = 30 tablets`.
+/// The pack conversion, on its own line under the product name: `3 × 10 = 30 tablets`.
 ///
 /// It is the count a cashier checks against the delivery note, using the pack
 /// size already typed on the row. A loose line needs no arithmetic.
-pub(super) fn count_badge(
+pub(super) fn count_explanation(
     line: &state::PurchaseLineDraft,
     product: Option<&Product>,
 ) -> Option<String> {

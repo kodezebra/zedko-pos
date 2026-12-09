@@ -933,13 +933,13 @@ fn purchase_margin_shows_retail_and_wholesale() {
     );
 }
 
-/// The count is a badge on the product name; the division is a caption under
-/// the cost field. Neither needs the other, so each can appear on its own.
+/// The count is a line under the product name; the division is a caption
+/// under the cost field. Neither needs the other, so each can appear alone.
 #[test]
-fn count_badge_names_the_units_and_cost_shows_the_division() {
+fn count_explanation_names_the_units_and_cost_shows_the_division() {
     let medicine = product(1, "Paracetamol", None);
     let loose = purchase_line("16", "1");
-    assert_eq!(purchases::count_badge(&loose, Some(&medicine)), None);
+    assert_eq!(purchases::count_explanation(&loose, Some(&medicine)), None);
     assert_eq!(
         purchases::cost_explanation(&loose, Some(&medicine), Some(16), money::Currency::UGX),
         None,
@@ -948,7 +948,7 @@ fn count_badge_names_the_units_and_cost_shows_the_division() {
 
     let mut line = purchase_line("1600", "100");
     assert_eq!(
-        purchases::count_badge(&line, Some(&medicine)).as_deref(),
+        purchases::count_explanation(&line, Some(&medicine)).as_deref(),
         Some("1 × 100 = 100 unit")
     );
     let text =
@@ -960,9 +960,9 @@ fn count_badge_names_the_units_and_cost_shows_the_division() {
 
     line.qty = String::new();
     assert_eq!(
-        purchases::count_badge(&line, Some(&medicine)),
+        purchases::count_explanation(&line, Some(&medicine)),
         None,
-        "no count to badge until a quantity is typed"
+        "no count line until a quantity is typed"
     );
     let text =
         purchases::cost_explanation(&line, Some(&medicine), Some(1_600), money::Currency::UGX)
@@ -973,14 +973,14 @@ fn count_badge_names_the_units_and_cost_shows_the_division() {
 /// Three packs of ten are thirty tablets, in the unit label stored on the
 /// product. The same division sets the price the till uses for margin.
 #[test]
-fn count_badge_converts_packs_into_the_stored_unit_label() {
+fn count_explanation_converts_packs_into_the_stored_unit_label() {
     let mut medicine = product(1, "Paracetamol", None);
     medicine.unit_label = "tablet".to_owned();
     let mut line = purchase_line("5000", "10");
     line.qty = "3".to_owned();
 
     assert_eq!(
-        purchases::count_badge(&line, Some(&medicine)).as_deref(),
+        purchases::count_explanation(&line, Some(&medicine)).as_deref(),
         Some("3 × 10 = 30 tablet")
     );
     let text =
@@ -991,12 +991,12 @@ fn count_badge_converts_packs_into_the_stored_unit_label() {
 }
 
 #[test]
-fn an_unknown_cost_still_shows_the_count_badge() {
+fn an_unknown_cost_still_shows_the_count_line() {
     let mut line = purchase_line("", "10");
     line.qty = "3".to_owned();
 
     assert_eq!(
-        purchases::count_badge(&line, None).as_deref(),
+        purchases::count_explanation(&line, None).as_deref(),
         Some("3 × 10 = 30 unit")
     );
     assert_eq!(
@@ -1017,7 +1017,7 @@ fn grouped_cost_input_reaches_the_cost_caption() {
         .minor();
 
     assert_eq!(
-        purchases::count_badge(&line, None).as_deref(),
+        purchases::count_explanation(&line, None).as_deref(),
         Some("3 × 100 = 300 unit")
     );
     let text = purchases::cost_explanation(&line, None, Some(cost), money::Currency::UGX)
