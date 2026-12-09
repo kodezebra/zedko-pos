@@ -339,7 +339,7 @@ first — that is why the row badge names the *soonest* date only.
 
 ---
 
-## Lesson 3A — Restock: the restocking trip
+## Lesson 3A — Restock: the restock list
 
 **You will learn:** build a shopping list from low stock, adjust it before leaving, receive only what you actually bought, and record the unit cost.
 
@@ -353,19 +353,19 @@ first — that is why the row badge names the *soonest* date only.
 4. Press **Add low stock**. Every tracked product at or under its warning line appears with a suggested quantity.
 5. Change any quantity. The suggestion aims at the product's **Keep in stock** level after counting what is already on the shelf and on other planned purchases.
 6. Add anything else with the product search. A product does **not** have to be low to go on the list.
-7. Leave cost empty if you do not know it. Press **Save**.
+7. Leave cost empty if you do not know it. Press **Save list**.
 
-The list now reads **Planned**. Nothing has moved in stock — a plan is intent, not goods.
+The list now reads **Planned**. Nothing has moved in stock — saving keeps a plan, not goods.
 
 ### 3A.2 Receive what came back
 
 1. **Restock** → open the list → the page opens ready to count in.
 2. Each row starts at the planned quantity, with **Planned N** under the name. Type what actually arrived — the caption stays so you can see what changed.
-3. Enter the **unit cost** if you know it. The selling price and margin appear under the name as you type. The cost becomes the product's last known cost. Set **per pack** when a purchase unit holds several base units.
-4. For a perishable product, type the **Expiry** date printed on the pack. It cannot be left blank on a delivery. Two different dates on the same delivery are two rows — add the product twice.
+3. Enter the **unit cost** if you know it. The selling price and margin appear under the name as you type. The cost becomes the product's last known cost. Set **Per pack** when a pack holds several base units.
+4. For a perishable product, type the **Expiry** date printed on the pack. It cannot be left blank on a delivery. A second dated delivery needs a second restock list — one product has one line per list.
 5. Set a line you did not find to **0**. It stays on the record as not bought.
 6. Bought something extra? Add it from the search at the bottom of the page with its quantity and cost.
-7. Press **Received** twice: the first press turns the button into **Confirm received**, the second records the trip. Receiving cannot be undone.
+7. Press **Receive stock** twice: the first press turns the button into **Confirm receive stock**, the second adds the goods to stock. Receiving cannot be undone.
 
 Every received line writes exactly one stock movement, so the product's History shows the trip once. The shelf count goes up by what you received.
 
@@ -374,9 +374,9 @@ Every received line writes exactly one stock movement, so the product's History 
 | Status | Means | What you can do |
 |---|---|---|
 | **Planned** | Nothing received yet | Edit quantities, delete the whole list |
-| **Received** | The trip came home and is recorded | Read it; it is locked |
+| **Received** | The goods came back and are recorded | Read it; it is locked |
 
-There is no **Part received** state. Receiving is one act, so the same goods cannot be counted in twice. A trip that came home short says "3 of 5 bought" — the shortfall is not turned into a new list for you; plan the next trip from **Add low stock**.
+There is no **Part received** state. Receiving is one act, so the same goods cannot be counted in twice. A list that came home short says "3 of 5 bought" — the shortfall is not turned into a new list for you; start the next restock list from **Add low stock**.
 
 ### 3A.4 Three rules to say out loud
 
@@ -389,9 +389,9 @@ There is no **Part received** state. Receiving is one act, so the same goods can
 1. Make tea low: sell enough, or adjust it down to 2.
 2. **Restock** → **New list** → **Add low stock**. Check tea appears with a sensible quantity.
 3. Add soap manually even though it is not low.
-4. Save. Confirm the list is **Planned** and tea's on-hand count did not change.
+4. **Save list**. Confirm the list is **Planned** and tea's on-hand count did not change.
 5. Open it, receive 10 tea at cost `800`. Set soap to **0**.
-6. Confirm tea's stock rose by 10, the trip says **Received**, History shows one received line, and soap's count did not move.
+6. Confirm tea's stock rose by 10, the list says **Received**, History shows one received line, and soap's count did not move.
 
 ---
 
@@ -899,7 +899,7 @@ IF STUCK     Read the caption under the button.
 | **Opening count** | The quantity on the shelf when tracking starts |
 | **Warn level** | The number at or below which the till shows **Low** |
 | **Keep in stock** | The level a restock aims for; empty means twice the warn level |
-| **Purchase** | A shopping list for a restocking trip |
+| **Restock list** | A plan for what the shop means to buy |
 | **Incoming** | Quantity planned but not yet received |
 | **Receive** | Count what actually arrived; this is what moves stock |
 | **Unit cost** | What one item cost you; used for profit on later sales |

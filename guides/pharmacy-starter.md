@@ -117,14 +117,14 @@ approval to open the product form.
    the outstanding sale and record the payment — partial or full. **Regulars**
    shows who owes and what is late.
 
-## 6. Restock trip, then a shelf-count disagreement
+## 6. Restock list, then a shelf-count disagreement
 
 1. **Shop (`F3`) → Restock → New list**, name the supplier if there is one, add
-   a note, press **Add low stock**, adjust quantities, then **Save** as
-   **Planned**.
+   a note, press **Add low stock**, adjust quantities, then **Save list** as
+   **Planned**. Saving keeps the plan; it does not move stock.
 2. At the market, buy what is available. On return, open the plan: set the
    quantity that actually arrived (unavailable lines = 0) and enter the **unit
-   cost** — choose *per pack* when a box holds several. Press **Received**
+   cost** — choose *Per pack* when a pack holds several. Press **Receive stock**
    twice to confirm. Each line writes one stock movement; the cost becomes the
    product's last known cost for margin reporting.
 3. If the shelf says 37 but the till says 41: click the stock count on the

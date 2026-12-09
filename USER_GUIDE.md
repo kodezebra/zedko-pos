@@ -279,11 +279,11 @@ one-minute approval rather than handing over PINs.
    past sales keep their name. Signing the *current* account off locks the till
    immediately.
 
-### 5.4 A restocking trip, end to end
+### 5.4 A restock list, end to end
 
 The shop does not wait for a supplier to deliver. The owner goes to town with a
-list, buys what is available, and counts it in when they get back. **Restock**
-(`F3`) records both halves of that trip, on one page.
+restock list, buys what is available, and counts it in when they get back.
+**Restock** (`F3`) records both halves of the list, on one page.
 
 **Before leaving**
 
@@ -295,8 +295,9 @@ list, buys what is available, and counts it in when they get back. **Restock**
    level, after counting what is already on the shelf and already on its way.
 4. Adjust any quantity, or search for another product and add it. A product can
    be added even if it is not low — the list is a plan, not a rule.
-5. Leave the cost empty if you do not know it yet. **Save** reads the list back
-   as **Planned**; `← Restock` goes back without saving.
+5. Leave the cost empty if you do not know it yet. **Save list** keeps the plan,
+   and the list reads back as **Planned**; **Back** or `Esc` goes without saving.
+   Saving never moves stock — only receiving does.
 
 **At the market**
 
@@ -312,26 +313,26 @@ zero when you receive.
    A line you did not find is set to **0**: it stays on the record as not bought.
    Enter the **unit cost** if you know it — the selling price and margin appear
    under the name as you type, and the cost becomes the product's last known
-   cost. Cost is per purchase unit: set **per pack** when a box holds several.
+   cost. Cost is per unit bought: set **Per pack** when a pack holds several.
 3. If you bought something not on the list, add it from the search at the bottom
    of the page with its quantity and cost. This is also the moment to correct the
    supplier if the list named the wrong one.
-4. Press **Received** twice — the first press turns the button into **Confirm
-   received**, the second records the trip. Each line writes one stock movement,
-   and the shelf count goes up. Receiving cannot be undone, which is why the
-   button asks again.
+4. Press **Receive stock** twice — the first press turns the button into
+   **Confirm receive stock**; the second adds what came back to the shelf. Each
+   line writes one stock movement, and the shelf count goes up. Receiving cannot
+   be undone, which is why the button asks again.
 
-Receiving is one act. A list reads **Planned** until the trip comes home, then
+Receiving is one act. A list reads **Planned** until the goods come back, then
 **Received**; there is no half-received state to come back to, so the same goods
-cannot be counted in twice. A trip that came home short says so — "3 of 5 bought".
-The shortfall is not turned into a new list for you: plan the next trip from
-**Add low stock**. A planned list can still be edited or deleted; a received one
-opens read-only, because a stock movement points at its lines.
+cannot be counted in twice. A list that came home short says so — "3 of 5 bought".
+The shortfall is not turned into a new list for you: start the next restock list
+from **Add low stock**. A planned list can still be edited or deleted; a received
+one opens read-only, because a stock movement points at its lines.
 
 **If a product is not tracked yet:** track it first (**Catalog** (`F3`) → **Track
-stock**), because a purchase line needs a shelf count to move. Counting it at the
-same time as the trip is fine — enter what is on the shelf now, then receive the
-new goods.
+stock**), because a restock list line needs a shelf count to move. Counting it at
+the same time as receiving is fine — enter what is on the shelf now, then receive
+the new goods.
 
 ### 5.5 Dating a delivery
 

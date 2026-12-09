@@ -50,6 +50,9 @@ particular), applied to a till used standing up at arm's length.
 | clear a selection | Clear selection |
 | owner recovery from the lock screen | Forgot the owner password? |
 | record a stock movement | Record stock move |
+| save a restock list as a plan | Save list |
+| add what came back to stock | Receive stock |
+| the armed second press of Receive stock | Confirm receive stock |
 
 Actions use the role that matches the claim: `toolbar` for commands,
 `secondary` for dismissals, `quiet` for fallback routes, `destructive` for

@@ -13,13 +13,14 @@ in as `Joy` (manager) for the close.
    warning line, counting what is on the shelf and what is already planned.
 2. Adjust the plan: set one line the shop did not find to **0** — it stays on
    the record as "not bought". Leave a cost empty if you do not know it yet.
-   **Save** reads it back as **Planned**. Say: "A plan is allowed to be wrong;
-   only what comes back becomes stock."
-3. Open the planned list after the "trip". Set each quantity to what actually
-   arrived and enter a **unit cost**; choose **per pack** where a box holds
-   several units. The selling price and margin appear as you type. Press
-   **Received**, then **Confirm received** — the second press exists because
-   receiving cannot be undone.
+   **Save list** keeps the plan and reads it back as **Planned**. Say: "A plan is
+   allowed to be wrong; only what comes back becomes stock."
+3. Open the planned restock list. Set each quantity to what actually arrived
+   and enter a **unit cost**; choose **Per pack** where a pack holds several
+   units. The selling price and margin appear as you type. Press **Receive stock**
+   twice — the second press is **Confirm receive stock** — because
+   receiving cannot be undone. Say: "Save list keeps the plan. Receive stock
+   puts the goods on the shelf."
 4. Show the result: Catalog counts went up, and each line appears once in the
    product's **History** and in **All stock history**. The cost is now the
    product's last known cost, so margins on later sales have something to work
@@ -47,7 +48,7 @@ is needed at any point."
 
 ## Check
 
-- The purchase reads **Received**, not Planned, and stock rose once per line.
+- The restock list reads **Received**, not Planned, and stock rose once per line.
 - Count correction and any write-off appear in History with a person and date.
 - Trends shows the day's takings; a backup file and a sales export exist.
 - Status bar shows a locked till.

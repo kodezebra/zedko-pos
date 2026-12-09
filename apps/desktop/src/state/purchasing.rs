@@ -534,7 +534,10 @@ impl State {
             Err(message) => return self.purchase_error(Field::General, message),
         };
         if lines.is_empty() {
-            return self.purchase_error(Field::General, "Add at least one product to the trip.");
+            return self.purchase_error(
+                Field::General,
+                "Add at least one product to the restock list.",
+            );
         }
         if !lines.iter().any(|line| line.qty > 0) {
             return self.purchase_error(
@@ -701,7 +704,7 @@ impl State {
         };
         let owed_minor = crate::db::purchase_owed_minor(&self.store, purchase_id);
         if owed_minor <= 0 {
-            self.notice = Some("That trip is already paid.".to_owned());
+            self.notice = Some("That restock list is already paid.".to_owned());
             return;
         }
         let trip = match purchase.supplier.as_deref() {
@@ -759,7 +762,7 @@ impl State {
         if amount_minor > owed_minor {
             let over = self.money(amount_minor - owed_minor);
             if let Some(draft) = self.supplier_payment.as_mut() {
-                draft.error = Some(format!("That is {over} more than the trip's balance."));
+                draft.error = Some(format!("That is {over} more than this list's balance."));
             }
             return;
         }

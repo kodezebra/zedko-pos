@@ -30,7 +30,7 @@ pub(super) fn purchase_title(state: &State) -> String {
         return if draft.id.is_none() {
             "New list".to_owned()
         } else {
-            "Market trip".to_owned()
+            "Restock list".to_owned()
         };
     }
     if let Some(detail) = &state.purchase_view {
@@ -38,13 +38,24 @@ pub(super) fn purchase_title(state: &State) -> String {
             .purchase
             .supplier
             .clone()
-            .unwrap_or_else(|| "Market trip".to_owned());
+            .unwrap_or_else(|| "Restock list".to_owned());
     }
     "Restock".to_owned()
 }
 
+/// The primary action names its outcome, not the status it leaves behind:
+/// saving a plan leaves the shelf alone, receiving writes to it. The armed
+/// press keeps the verb so both presses read as one act.
+pub(super) fn receive_label(draft: Option<&state::PurchaseDraft>) -> &'static str {
+    if draft.is_some_and(|draft| draft.confirm_receive) {
+        actions::labels::CONFIRM_RECEIVE_STOCK
+    } else {
+        actions::labels::RECEIVE_STOCK
+    }
+}
+
 pub(super) fn purchase_header(ui: &mut egui::Ui) {
-    components::table_header(ui, "Purchase");
+    components::table_header(ui, "Restock list");
     components::divider(ui);
 }
 
@@ -71,7 +82,7 @@ pub(super) fn purchase_row(
     let title = purchase
         .supplier
         .clone()
-        .unwrap_or_else(|| "Market trip".to_owned());
+        .unwrap_or_else(|| "Restock list".to_owned());
 
     ui.horizontal(|ui| {
         ui.set_min_height(52.0);
@@ -79,13 +90,18 @@ pub(super) fn purchase_row(
             ui.label(components::semibold(&title).size(TYPE.body));
             let detail = match purchase.status {
                 PurchaseStatus::Planned => format!(
-                    "To buy · {} · {}",
+                    "{} · {} · {}",
+                    purchase.status.label(),
                     purchase.created_at,
                     purchase.count_label()
                 ),
                 PurchaseStatus::Received => {
                     let when = purchase.received_at.as_deref().unwrap_or("Received");
-                    format!("Received · {when} · {}", purchase.count_label())
+                    format!(
+                        "{} · {when} · {}",
+                        purchase.status.label(),
+                        purchase.count_label()
+                    )
                 }
             };
             components::caption(ui, &detail);
@@ -433,9 +449,11 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
         components::caption(
             ui,
             if draft.id.is_some() {
-                "Change a quantity to what came home before you mark the list received."
+                "Change the quantities to what came back. Save list keeps the plan; \
+                 Receive stock adds it to the shelf."
             } else {
-                "Add what you mean to buy. Quantities can change when the goods arrive."
+                "Add what you mean to buy. Save list keeps it as a plan; \
+                 Receive stock adds what came back to the shelf."
             },
         );
         ui.add_space(SPACING.xs);
@@ -536,7 +554,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                         110.0,
                                     )
                                     .on_hover_text(
-                                        "Cost of one purchase unit — a pack when Per pack is above 1",
+                                        "Cost of one unit bought — a pack when Per pack is above 1",
                                     );
                                     components::caption(ui, "×");
                                     text_field(
@@ -545,14 +563,14 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                         if is_pack { "Packs" } else { "Qty" },
                                         70.0,
                                     )
-                                    .on_hover_text("How many purchase units — packs or loose");
+                                    .on_hover_text("How many units bought — packs or loose");
                                     let facts = help.get(index);
                                     let product_size = facts
                                         .map(|fact| fact.product_pack_size)
                                         .unwrap_or(1);
                                     if line.pack_size_override || typed_size != product_size {
                                         text_field(ui, &mut line.pack_size, "1", 54.0)
-                                            .on_hover_text("Base units in one purchase unit");
+                                            .on_hover_text("Base units in one unit bought");
                                     } else {
                                         let each = facts
                                             .map(|fact| fact.unit_label.as_str())
@@ -587,7 +605,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                 text_field(ui, &mut line.expires_on, "YYYY-MM-DD", 130.0)
                                     .on_hover_text(
                                         "The date printed on the pack — required when you receive it. \
-                                     A second dated delivery needs a second trip.",
+                                     A second dated delivery needs a second restock list.",
                                     );
                             });
                         }
@@ -616,7 +634,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                         },
                     );
                 } else {
-                    components::caption(ui, "Add a quantity and cost to see the trip total.");
+                    components::caption(ui, "Add a quantity and cost to see the list total.");
                 }
 
                 if draft.id.is_some() {
@@ -653,7 +671,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
         if derived.candidates().is_empty() {
             components::caption(
                 ui,
-                "No tracked products yet. Track stock first, then plan a purchase.",
+                "No tracked products yet. Track stock first, then add one to the restock list.",
             );
         } else if matches.is_empty() {
             components::caption(ui, "No other tracked product matches.");
@@ -785,7 +803,7 @@ pub(super) fn purchase_received_page(ui: &mut egui::Ui, state: &mut State) {
 
             ui.add_space(SPACING.md);
             if detail.lines.is_empty() {
-                components::caption(ui, "No lines on this trip.");
+                components::caption(ui, "No lines on this list.");
             } else {
                 components::divider(ui);
                 egui::containers::Sides::new()
@@ -837,9 +855,9 @@ pub(super) fn purchase_received_page(ui: &mut egui::Ui, state: &mut State) {
             match detail.purchase.cost_minor {
                 Some(cost) => components::caption(
                     ui,
-                    &format!("Trip total {}.", Money::new(cost, currency).format()),
+                    &format!("Bought total {}.", Money::new(cost, currency).format()),
                 ),
-                None => components::caption(ui, "No cost was recorded for this trip."),
+                None => components::caption(ui, "No cost was recorded for this list."),
             }
 
             ui.add_space(SPACING.md);
@@ -1180,7 +1198,7 @@ impl Module for Purchases {
         components::section_title(ui, "Buying");
         components::field_label(ui, "Show");
         ui.add_space(SPACING.xs);
-        for (index, label) in ["All", "To buy", "Received"].into_iter().enumerate() {
+        for (index, label) in ["All", "Planned", "Received"].into_iter().enumerate() {
             if regions::nav_item(ui, state.purchase_filter == index, label).clicked() {
                 state.purchase_filter = index;
             }
@@ -1189,8 +1207,8 @@ impl Module for Purchases {
         ui.add_space(SPACING.md);
         components::caption(
             ui,
-            "Plan a trip before you go, then change the quantities to what came \
-             home. Stock changes only when you mark it received.",
+            "Plan a restock list before you go. Save list keeps the plan; \
+             Receive stock adds what came back to the shelf.",
         );
     }
 
@@ -1203,20 +1221,18 @@ impl Module for Purchases {
             let editing = state.purchase_editor.is_some();
             let title = purchase_title(state);
             // Receiving writes stock and cannot be undone, so the button asks
-            // twice: the first press turns it into a confirmation.
-            let receive_label = match state.purchase_editor.as_ref() {
-                Some(draft) if draft.confirm_receive => "Confirm received",
-                _ => "Received",
-            };
+            // twice: the first press turns it into a confirmation. Both labels
+            // name the same outcome, so the two presses read as one act.
+            let label = receive_label(state.purchase_editor.as_ref());
             let mut back = false;
             let mut save = false;
             let mut receive = false;
             action_bar(ui, PageLeft::Title(&title), |ui| {
                 if editing && can_manage {
-                    if actions::primary_compact(ui, receive_label).clicked() {
+                    if actions::primary_compact(ui, label).clicked() {
                         receive = true;
                     }
-                    if actions::toolbar_compact(ui, "Save").clicked() {
+                    if actions::toolbar_compact(ui, actions::labels::SAVE_LIST).clicked() {
                         save = true;
                     }
                 }
@@ -1288,8 +1304,8 @@ impl Module for Purchases {
             .show(ui, |ui| {
                 components::caption(
                     ui,
-                    "A shopping list for the shop. Add what is low, adjust the quantities \
-                     at the market, and receive what you actually bought.",
+                    "A restock list for the shop. Add what is low, adjust the quantities \
+                     at the market, then receive what you actually bought.",
                 );
                 if let Some(notice) = state.notice.as_deref() {
                     components::caption(ui, notice);

@@ -783,6 +783,42 @@ fn purchase_picker_action_says_when_a_line_is_a_repeat() {
     assert_eq!(purchases::product_picker_action(true), "Added");
 }
 
+/// Saving a plan and receiving stock are different outcomes, so the two
+/// toolbar buttons must never read as synonyms. The armed press keeps the
+/// same verb: the second click is the same act, not a new one.
+#[test]
+fn receive_button_names_the_outcome_and_stays_armed() {
+    let mut draft = purchase_draft(None, vec![(1, "Milk")], "");
+
+    assert_eq!(
+        purchases::receive_label(Some(&draft)),
+        actions::labels::RECEIVE_STOCK
+    );
+    assert_eq!(
+        actions::labels::SAVE_LIST,
+        "Save list",
+        "saving leaves stock alone"
+    );
+
+    draft.confirm_receive = true;
+    assert_eq!(
+        purchases::receive_label(Some(&draft)),
+        actions::labels::CONFIRM_RECEIVE_STOCK
+    );
+    assert_eq!(
+        purchases::receive_label(None),
+        actions::labels::RECEIVE_STOCK
+    );
+}
+
+/// The badge and the sidebar filter say the same thing as the guide: a list
+/// is planned until the goods are received, not "to buy".
+#[test]
+fn the_status_badge_calls_a_plan_planned() {
+    assert_eq!(PurchaseStatus::Planned.label(), "Planned");
+    assert_eq!(PurchaseStatus::Received.label(), "Received");
+}
+
 #[test]
 fn low_stock_action_hides_when_everything_is_handled() {
     let mut low = stock_item(1, "Milk", "Dairy", true);

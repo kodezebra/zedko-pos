@@ -11,15 +11,16 @@ delivery*, its count is 60, and all products sit at their warning lines.
 1. `F3` → **Restock → New list**. Name a supplier if you like (e.g. `Kampala
    Medical Supplies`), add a note, press **Add low stock** — all five products
    appear because each is at its warning line.
-2. Keep only Amoxicillin. Add it **twice**: two lines on the same trip, each
-   with its own expiry date. Use a date 10 days from today for the first (e.g.
-   `2026-12-17`) and 40 days from today for the second (e.g. `2027-01-16`).
-   Set each received quantity to **20** boxes and a unit cost of **2,000** —
-   choose **per pack** because a box holds 20 capsules. A date in the past is
-   accepted but flagged; never blocked.
-3. Press **Received**, then **Confirm received**. Each line writes one stock
-   movement; Amoxicillin's count rises from 60 to 100 capsules (two boxes of
-   20 each = 40 capsules, plus the original 60).
+2. Keep only Amoxicillin. Set the quantity to **1** box and the unit cost to
+   **2,000**, choose **Per pack** because a box holds 20 capsules, and type the
+   expiry date 10 days from today (e.g. `2026-12-17`). Press **Receive stock**,
+   then **Confirm receive stock**. A date in the past is accepted but flagged;
+   never blocked.
+3. One product has one line per restock list, so make a **New list** for the
+   second batch: add Amoxicillin from the search, set **1** box at **2,000**
+   with expiry 40 days from today (e.g. `2027-01-16`), then press **Receive stock**
+   twice. Each list writes one movement; Amoxicillin's count rises from 60 to
+   100 capsules (20 on each list = 40, plus the original 60).
 4. `F3` → Catalog → **Stock: Expiring** (sidebar). The near batch appears
    inside the 30-day warning window; the 40-day batch does not. The row badge
    names the soonest date.
