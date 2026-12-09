@@ -350,7 +350,8 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                         .find(|item| item.product_id == line.product_id);
                     LineHelp {
                         margin: line_margin(product, cost, pack_size),
-                        explanation: cost_explanation(line, product, cost, currency),
+                        count: count_badge(line, product),
+                        cost: cost_explanation(line, product, cost, currency),
                         mixup: cost_mixup_hint(line, stock, cost, currency),
                         suggestion: stock.and_then(suggested_note),
                         product_pack_size: product.map(|item| item.pack_size).unwrap_or(1),
@@ -503,95 +504,133 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                             },
                         );
                     for (index, line) in draft.lines.iter_mut().enumerate() {
-                        // The numbers are a quantity and a unit cost, so the row
-                        // says so with the one symbol that reads as arithmetic:
-                        // 12 x 2,000. The name keeps whatever is left.
+                        // The count is a badge on the name, not another caption:
+                        // it belongs to the product the cashier is looking at.
+                        // The cost division sits under the numbers it explains.
+                        // Give the row room for whichever captions are present,
+                        // so typing a count never clips a hint mid-keystroke.
+                        let facts = help.get(index);
+                        let dated = derived.perishable().contains(&line.product_id);
+                        let extra_lines = usize::from(facts.is_some_and(|f| f.count.is_some()))
+                            + usize::from(line.planned_qty.is_some())
+                            + usize::from(facts.is_some_and(|f| f.margin.is_some()))
+                            + usize::from(facts.is_some_and(|f| f.suggestion.is_some()))
+                            + usize::from(facts.is_some_and(|f| f.mixup.is_some()))
+                            + usize::from(dated);
+                        let row_height = (44.0 + 18.0 * extra_lines as f32).max(74.0);
                         let (_, removed) = egui::containers::Sides::new()
-                            .height(74.0)
+                            .height(row_height)
                             .shrink_left()
                             .truncate()
                             .show(
                                 ui,
                                 |ui| {
-                                    ui.label(components::semibold(&line.name).size(TYPE.body));
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(components::semibold(&line.name).size(TYPE.body));
+                                        if let Some(count) = facts.and_then(|f| f.count.as_deref()) {
+                                            let palette = theme::current(ui.ctx());
+                                            components::badge(ui, count, palette.text_muted);
+                                        }
+                                    });
                                     if let Some(planned) = line.planned_qty {
                                         components::caption(ui, &format!("Planned {planned}"));
                                     }
-                                    if let Some(hint) = help.get(index) {
-                                        if let Some(explanation) = hint.explanation.as_deref() {
-                                            components::caption(ui, explanation);
-                                        }
-                                        if let Some(margin) = hint.margin.as_deref() {
+                                    if let Some(facts) = facts {
+                                        if let Some(margin) = facts.margin.as_deref() {
                                             components::caption(ui, margin);
                                         }
-                                        if let Some(suggestion) = hint.suggestion.as_deref() {
+                                        if let Some(suggestion) = facts.suggestion.as_deref() {
                                             components::caption(ui, suggestion);
                                         }
-                                        if let Some(mixup) = hint.mixup.as_deref() {
+                                        if let Some(mixup) = facts.mixup.as_deref() {
                                             components::caption(ui, mixup);
                                         }
                                     }
                                 },
                                 |ui| {
                                     let mut removed = false;
-                                    if components::icon_button(ui, Icon::TRASH, 44.0)
-                                        .on_hover_text("Remove")
-                                        .clicked()
-                                    {
-                                        removed = true;
-                                    }
-                                    let typed_size = line
-                                        .pack_size
-                                        .trim()
-                                        .parse::<i64>()
-                                        .unwrap_or(1)
-                                        .max(1);
-                                    let is_pack = typed_size > 1;
-                                    text_field(
-                                        ui,
-                                        &mut line.cost,
-                                        if is_pack { "Pack cost" } else { "Cost" },
-                                        110.0,
-                                    )
-                                    .on_hover_text(
-                                        "Cost of one unit bought — a pack when Per pack is above 1",
-                                    );
-                                    components::caption(ui, "×");
-                                    text_field(
-                                        ui,
-                                        &mut line.qty,
-                                        if is_pack { "Packs" } else { "Qty" },
-                                        70.0,
-                                    )
-                                    .on_hover_text("How many units bought — packs or loose");
-                                    let facts = help.get(index);
-                                    let product_size = facts
-                                        .map(|fact| fact.product_pack_size)
-                                        .unwrap_or(1);
-                                    if line.pack_size_override || typed_size != product_size {
-                                        text_field(ui, &mut line.pack_size, "1", 54.0)
-                                            .on_hover_text("Base units in one unit bought");
-                                    } else {
-                                        let each = facts
-                                            .map(|fact| fact.unit_label.as_str())
-                                            .unwrap_or("unit");
-                                        ui.add_enabled(
-                                            false,
-                                            egui::Button::new(line.pack_size.clone())
-                                                .min_size(egui::vec2(54.0, 0.0)),
-                                        )
-                                        .on_hover_text(format!(
-                                            "From the product — {product_size} {each} in one pack"
-                                        ));
-                                        if components::icon_button(ui, Icon::SETTINGS, 28.0)
-                                            .on_hover_text(format!(
-                                                "Change pack size — currently {product_size} {each} from the product"
-                                            ))
-                                            .clicked()
-                                        {
-                                            line.pack_size_override = true;
+                                    ui.vertical(|ui| {
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if components::icon_button(ui, Icon::TRASH, 44.0)
+                                                    .on_hover_text("Remove")
+                                                    .clicked()
+                                                {
+                                                    removed = true;
+                                                }
+                                                let typed_size = line
+                                                    .pack_size
+                                                    .trim()
+                                                    .parse::<i64>()
+                                                    .unwrap_or(1)
+                                                    .max(1);
+                                                let is_pack = typed_size > 1;
+                                                let each = facts
+                                                    .map(|fact| fact.unit_label.as_str())
+                                                    .unwrap_or("unit");
+                                                let cost_hint = if is_pack {
+                                                    format!("Cost of one pack of {typed_size} {each}")
+                                                } else {
+                                                    "Cost of one unit bought".to_owned()
+                                                };
+                                                text_field(
+                                                    ui,
+                                                    &mut line.cost,
+                                                    if is_pack { "Pack cost" } else { "Cost" },
+                                                    110.0,
+                                                )
+                                                .on_hover_text(cost_hint);
+                                                components::caption(ui, "×");
+                                                text_field(
+                                                    ui,
+                                                    &mut line.qty,
+                                                    if is_pack { "Packs" } else { "Qty" },
+                                                    70.0,
+                                                )
+                                                .on_hover_text(
+                                                    "How many units bought — packs or loose",
+                                                );
+                                                let product_size = facts
+                                                    .map(|fact| fact.product_pack_size)
+                                                    .unwrap_or(1);
+                                                if line.pack_size_override || typed_size != product_size
+                                                {
+                                                    text_field(ui, &mut line.pack_size, "1", 54.0)
+                                                        .on_hover_text(
+                                                            "Base units in one unit bought",
+                                                        );
+                                                } else {
+                                                    ui.add_enabled(
+                                                        false,
+                                                        egui::Button::new(line.pack_size.clone())
+                                                            .min_size(egui::vec2(54.0, 0.0)),
+                                                    )
+                                                    .on_hover_text(format!(
+                                                        "From the product — {product_size} {each} in one pack"
+                                                    ));
+                                                    if components::icon_button(
+                                                        ui,
+                                                        Icon::SETTINGS,
+                                                        28.0,
+                                                    )
+                                                    .on_hover_text(format!(
+                                                        "Change pack size — currently {product_size} {each} from the product"
+                                                    ))
+                                                    .clicked()
+                                                    {
+                                                        line.pack_size_override = true;
+                                                    }
+                                                }
+                                            },
+                                        );
+                                        if let Some(cost) = facts.and_then(|f| f.cost.as_deref()) {
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| components::caption(ui, cost),
+                                            );
                                         }
-                                    }
+                                    });
                                     removed
                                 },
                             );
@@ -1026,7 +1065,10 @@ pub fn supplier_payment_modal(ctx: &egui::Context, state: &mut State) {
 /// What the page needs beside a line before it borrows the draft mutably.
 struct LineHelp {
     margin: Option<String>,
-    explanation: Option<String>,
+    /// The pack conversion, pinned to the product name: `3 × 10 = 30 tablets`.
+    count: Option<String>,
+    /// The per-unit cost conversion, under the cost field: `500 per tablet`.
+    cost: Option<String>,
     mixup: Option<String>,
     suggestion: Option<String>,
     product_pack_size: i64,
@@ -1063,13 +1105,32 @@ pub(super) fn line_margin(
     Some(format!("{margin}% retail · {trade}% wholesale"))
 }
 
-/// What the cost cell means on one line. "Unit cost" is ambiguous when the
-/// unit is a pack: say so before a number is typed, and show the per-base-unit
-/// figure the till will actually use for margin and cost of goods.
+/// The pack conversion, pinned to the product name: `3 × 10 = 30 tablets`.
 ///
-/// A pack count is just as ambiguous on its own, so the same line counts the
-/// units behind it: three packs of ten are thirty tablets. Both facts share
-/// one caption so the row stays as short as it was before.
+/// It is the count a cashier checks against the delivery note, using the pack
+/// size already typed on the row. A loose line needs no arithmetic.
+pub(super) fn count_badge(
+    line: &state::PurchaseLineDraft,
+    product: Option<&Product>,
+) -> Option<String> {
+    let size = line.pack_size.trim().parse::<i64>().ok()?.max(1);
+    if size <= 1 {
+        return None;
+    }
+    let qty = line.qty.trim().parse::<i64>().ok().filter(|qty| *qty > 0)?;
+    let unit = product
+        .map(|product| product.unit_label.as_str())
+        .unwrap_or("unit");
+    Some(format!(
+        "{qty} × {size} = {} {unit}",
+        qty.saturating_mul(size)
+    ))
+}
+
+/// The per-unit price behind a pack cost, under the cost field: `500 per tablet`.
+///
+/// It is the same division margin and cost of goods use; this only says it
+/// out loud where the cashier typed the pack cost.
 pub(super) fn cost_explanation(
     line: &state::PurchaseLineDraft,
     product: Option<&Product>,
@@ -1080,36 +1141,15 @@ pub(super) fn cost_explanation(
     if size <= 1 {
         return None;
     }
-    let each = product
+    let cost = cost_minor.filter(|cost| *cost > 0)?;
+    let unit = product
         .map(|product| product.unit_label.as_str())
         .unwrap_or("unit");
-    let count = line
-        .qty
-        .trim()
-        .parse::<i64>()
-        .ok()
-        .filter(|qty| *qty > 0)
-        .map(|qty| {
-            format!(
-                "{qty} {} × {size} {each} = {} {each} · ",
-                if qty == 1 { "pack" } else { "packs" },
-                qty.saturating_mul(size)
-            )
-        });
-    let Some(cost) = cost_minor.filter(|cost| *cost > 0) else {
-        return Some(match count {
-            Some(count) => format!("{count}Cost is for one pack of {size} {each}"),
-            None => format!("Cost is for one pack of {size} {each}"),
-        });
-    };
-    // With a count on the line, the conversion already names the pack; a
-    // cost-only line still needs the words that say what the cost covers.
-    let lead = count.unwrap_or_else(|| format!("Cost is for one pack of {size} {each} · "));
     let per = (cost + size / 2) / size;
     Some(format!(
-        "{lead}{} ÷ {size} = {} per {each}",
-        Money::new(cost, currency).format(),
-        Money::new(per, currency).format()
+        "{} per {unit} ({} ÷ {size})",
+        Money::new(per, currency).format(),
+        Money::new(cost, currency).format()
     ))
 }
 
