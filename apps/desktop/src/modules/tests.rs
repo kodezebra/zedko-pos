@@ -897,24 +897,78 @@ fn purchase_margin_shows_retail_and_wholesale() {
     );
 }
 
-/// The cost box is ambiguous until the line says what one purchase unit is.
+/// The cost box is ambiguous until the line says what one purchase unit is,
+/// and a pack count is meaningless until it says how many units it holds.
 #[test]
-fn cost_explanation_names_the_box_and_the_unit_cost() {
-    let line = purchase_line("1600", "100");
+fn cost_explanation_names_the_pack_and_the_units_it_holds() {
     let medicine = product(1, "Paracetamol", None);
-
-    let text =
-        purchases::cost_explanation(&line, Some(&medicine), Some(1_600), money::Currency::UGX)
-            .expect("a box line has an explanation");
-    assert!(text.contains("one box of 100 unit"), "{text}");
-    assert!(text.contains("USh 1600 ÷ 100 = USh 16 per unit"), "{text}");
-
     let loose = purchase_line("16", "1");
     assert_eq!(
         purchases::cost_explanation(&loose, Some(&medicine), Some(16), money::Currency::UGX),
         None,
         "a loose line needs no arithmetic"
     );
+
+    let mut line = purchase_line("1600", "100");
+    let text =
+        purchases::cost_explanation(&line, Some(&medicine), Some(1_600), money::Currency::UGX)
+            .expect("a pack line has an explanation");
+    assert!(text.contains("1 pack × 100 unit = 100 unit"), "{text}");
+    assert!(text.contains("USh 1600 ÷ 100 = USh 16 per unit"), "{text}");
+    assert!(!text.contains("box"), "{text}");
+
+    line.qty = String::new();
+    let text =
+        purchases::cost_explanation(&line, Some(&medicine), Some(1_600), money::Currency::UGX)
+            .expect("an empty quantity still explains the cost");
+    assert!(!text.contains("×"), "{text}");
+    assert!(text.contains("Cost is for one pack of 100 unit"), "{text}");
+}
+
+/// Three packs of ten are thirty tablets: the count a cashier checks against
+/// the delivery note, beside the cost they typed for one pack.
+#[test]
+fn cost_explanation_converts_packs_into_the_stored_unit_label() {
+    let mut medicine = product(1, "Paracetamol", None);
+    medicine.unit_label = "tablet".to_owned();
+    let mut line = purchase_line("5000", "10");
+    line.qty = "3".to_owned();
+
+    let text =
+        purchases::cost_explanation(&line, Some(&medicine), Some(5_000), money::Currency::UGX)
+            .expect("a pack line has an explanation");
+    assert!(text.contains("3 packs × 10 tablet = 30 tablet"), "{text}");
+    assert!(
+        text.contains("USh 5000 ÷ 10 = USh 500 per tablet"),
+        "{text}"
+    );
+}
+
+#[test]
+fn cost_explanation_without_a_cost_still_counts_the_units() {
+    let mut line = purchase_line("", "10");
+    line.qty = "3".to_owned();
+
+    let text = purchases::cost_explanation(&line, None, None, money::Currency::UGX)
+        .expect("a pack line still explains itself");
+    assert!(text.contains("3 packs × 10 unit = 30 unit"), "{text}");
+    assert!(text.contains("Cost is for one pack of 10 unit"), "{text}");
+}
+
+/// Grouping is cosmetic to the parser, so a typed 1,600 is the same pack cost
+/// as 1600 and produces the same per-unit figure.
+#[test]
+fn grouped_cost_input_reaches_the_pack_explanation() {
+    let mut line = purchase_line("1,600", "100");
+    line.qty = "3".to_owned();
+    let cost = money::Money::parse(&line.cost, money::Currency::UGX)
+        .expect("a grouped amount parses")
+        .minor();
+
+    let text = purchases::cost_explanation(&line, None, Some(cost), money::Currency::UGX)
+        .expect("a pack line has an explanation");
+    assert!(text.contains("3 packs × 100 unit = 300 unit"), "{text}");
+    assert!(text.contains("USh 1600 ÷ 100 = USh 16 per unit"), "{text}");
 }
 
 /// Typing the per-tablet price into a box line is the mistake the old label

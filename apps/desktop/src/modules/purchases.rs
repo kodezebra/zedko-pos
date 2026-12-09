@@ -346,6 +346,14 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                 .collect()
         })
         .unwrap_or_default();
+    // The column names follow the list, not one line: a list buying packs is a
+    // list of packs even where a single line has been changed back to loose.
+    let any_pack = state.purchase_editor.as_ref().is_some_and(|draft| {
+        draft
+            .lines
+            .iter()
+            .any(|line| line.pack_size.trim().parse::<i64>().unwrap_or(1).max(1) > 1)
+    });
 
     let Some(draft) = state.purchase_editor.as_mut() else {
         return;
@@ -470,9 +478,9 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                 // Right side first: same order as a line, from the
                                 // trash button back to the pack size.
                                 head(ui, "", 44.0);
-                                head(ui, "Cost", 110.0);
+                                head(ui, if any_pack { "Pack cost" } else { "Cost" }, 110.0);
                                 components::caption(ui, "×");
-                                head(ui, "Qty", 70.0);
+                                head(ui, if any_pack { "Packs" } else { "Qty" }, 70.0);
                                 head(ui, "Per pack", 54.0);
                             },
                         );
@@ -514,18 +522,34 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                     {
                                         removed = true;
                                     }
-                                    text_field(ui, &mut line.cost, "Cost", 110.0).on_hover_text(
-                                        "Cost of one purchase unit — a box when Per pack is above 1",
+                                    let typed_size = line
+                                        .pack_size
+                                        .trim()
+                                        .parse::<i64>()
+                                        .unwrap_or(1)
+                                        .max(1);
+                                    let is_pack = typed_size > 1;
+                                    text_field(
+                                        ui,
+                                        &mut line.cost,
+                                        if is_pack { "Pack cost" } else { "Cost" },
+                                        110.0,
+                                    )
+                                    .on_hover_text(
+                                        "Cost of one purchase unit — a pack when Per pack is above 1",
                                     );
                                     components::caption(ui, "×");
-                                    text_field(ui, &mut line.qty, "Qty", 70.0)
-                                        .on_hover_text("How many purchase units — packs or loose");
+                                    text_field(
+                                        ui,
+                                        &mut line.qty,
+                                        if is_pack { "Packs" } else { "Qty" },
+                                        70.0,
+                                    )
+                                    .on_hover_text("How many purchase units — packs or loose");
                                     let facts = help.get(index);
                                     let product_size = facts
                                         .map(|fact| fact.product_pack_size)
                                         .unwrap_or(1);
-                                    let typed_size =
-                                        line.pack_size.trim().parse::<i64>().unwrap_or(1);
                                     if line.pack_size_override || typed_size != product_size {
                                         text_field(ui, &mut line.pack_size, "1", 54.0)
                                             .on_hover_text("Base units in one purchase unit");
@@ -539,7 +563,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                                 .min_size(egui::vec2(54.0, 0.0)),
                                         )
                                         .on_hover_text(format!(
-                                            "From the product — {product_size} {each} in one box"
+                                            "From the product — {product_size} {each} in one pack"
                                         ));
                                         if components::icon_button(ui, Icon::SETTINGS, 28.0)
                                             .on_hover_text(format!(
@@ -1022,8 +1046,12 @@ pub(super) fn line_margin(
 }
 
 /// What the cost cell means on one line. "Unit cost" is ambiguous when the
-/// unit is a box: say so before a number is typed, and show the per-base-unit
+/// unit is a pack: say so before a number is typed, and show the per-base-unit
 /// figure the till will actually use for margin and cost of goods.
+///
+/// A pack count is just as ambiguous on its own, so the same line counts the
+/// units behind it: three packs of ten are thirty tablets. Both facts share
+/// one caption so the row stays as short as it was before.
 pub(super) fn cost_explanation(
     line: &state::PurchaseLineDraft,
     product: Option<&Product>,
@@ -1037,12 +1065,31 @@ pub(super) fn cost_explanation(
     let each = product
         .map(|product| product.unit_label.as_str())
         .unwrap_or("unit");
+    let count = line
+        .qty
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|qty| *qty > 0)
+        .map(|qty| {
+            format!(
+                "{qty} {} × {size} {each} = {} {each} · ",
+                if qty == 1 { "pack" } else { "packs" },
+                qty.saturating_mul(size)
+            )
+        });
     let Some(cost) = cost_minor.filter(|cost| *cost > 0) else {
-        return Some(format!("Cost is for one box of {size} {each}"));
+        return Some(match count {
+            Some(count) => format!("{count}Cost is for one pack of {size} {each}"),
+            None => format!("Cost is for one pack of {size} {each}"),
+        });
     };
+    // With a count on the line, the conversion already names the pack; a
+    // cost-only line still needs the words that say what the cost covers.
+    let lead = count.unwrap_or_else(|| format!("Cost is for one pack of {size} {each} · "));
     let per = (cost + size / 2) / size;
     Some(format!(
-        "Cost is for one box of {size} {each} · {} ÷ {size} = {} per {each}",
+        "{lead}{} ÷ {size} = {} per {each}",
         Money::new(cost, currency).format(),
         Money::new(per, currency).format()
     ))
