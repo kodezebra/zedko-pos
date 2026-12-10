@@ -923,18 +923,22 @@ fn purchase_margin_shows_retail_and_wholesale() {
     medicine.wholesale_price_minor = Some(23);
 
     assert_eq!(
-        purchases::line_margin(Some(&medicine), Some(1_600), 100).as_deref(),
-        Some("68% retail · 30% wholesale")
+        purchases::line_margin(Some(&medicine), Some(1_600), 100)
+            .map(|note| note.text())
+            .as_deref(),
+        Some("68% R · 30% W")
     );
     medicine.wholesale_price_minor = None;
     assert_eq!(
-        purchases::line_margin(Some(&medicine), Some(1_600), 100).as_deref(),
+        purchases::line_margin(Some(&medicine), Some(1_600), 100)
+            .map(|note| note.text())
+            .as_deref(),
         Some("68% margin")
     );
 }
 
-/// The count is a line under the product name; the division is a caption
-/// under the cost field. Neither needs the other, so each can appear alone.
+/// The count and the division share the info icon's tooltip. Neither needs
+/// the other, so each can appear alone.
 #[test]
 fn count_explanation_names_the_units_and_cost_shows_the_division() {
     let medicine = product(1, "Paracetamol", None);

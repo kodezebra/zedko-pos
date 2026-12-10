@@ -354,8 +354,9 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                         .find(|item| item.product_id == line.product_id);
                     LineHelp {
                         margin: line_margin(product, cost, pack_size),
+                        per_unit: per_unit_cost(line, product, cost, currency),
+                        cost_hover: cost_explanation(line, product, cost, currency),
                         count: count_explanation(line, product),
-                        cost: cost_explanation(line, product, cost, currency),
                         mixup: cost_mixup_hint(line, stock, cost, currency),
                         suggestion: stock.and_then(suggested_note),
                         product_pack_size: product.map(|item| item.pack_size).unwrap_or(1),
@@ -508,16 +509,16 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                             },
                         );
                     for (index, line) in draft.lines.iter_mut().enumerate() {
-                        // The count is its own line under the product name: the
-                        // long combined caption is what made a pack row hard to
-                        // read. The cost division sits under the numbers it
-                        // explains. Give the row room for whichever captions are
-                        // present, so typing a count never clips a hint mid-key.
+                        // The pack arithmetic moved into the info icon beside the
+                        // name; the per-unit cost and margins share one short line.
+                        // Give the row room for whichever captions remain, so
+                        // typing a margin never clips a hint mid-key.
                         let facts = help.get(index);
                         let dated = derived.perishable().contains(&line.product_id);
-                        let extra_lines = usize::from(facts.is_some_and(|f| f.count.is_some()))
-                            + usize::from(line.planned_qty.is_some())
-                            + usize::from(facts.is_some_and(|f| f.margin.is_some()))
+                        let extra_lines = usize::from(line.planned_qty.is_some())
+                            + usize::from(facts.is_some_and(|f| {
+                                f.per_unit.is_some() || f.margin.is_some()
+                            }))
                             + usize::from(facts.is_some_and(|f| f.suggestion.is_some()))
                             + usize::from(facts.is_some_and(|f| f.mixup.is_some()))
                             + usize::from(dated);
@@ -529,17 +530,28 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                             .show(
                                 ui,
                                 |ui| {
-                                    ui.label(components::semibold(&line.name).size(TYPE.body));
+                                    ui.horizontal(|ui| {
+                                        ui.label(components::semibold(&line.name).size(TYPE.body));
+                                        if let Some(info) = facts.and_then(line_info) {
+                                            Icon::named("info")
+                                                .unwrap_or(Icon::WARNING)
+                                                .paint_colored(
+                                                    ui,
+                                                    13.0,
+                                                    theme::current(ui.ctx()).text_muted.into(),
+                                                )
+                                                .on_hover_text(info);
+                                        }
+                                    });
                                     if let Some(planned) = line.planned_qty {
                                         components::caption(ui, &format!("Planned {planned}"));
                                     }
                                     if let Some(facts) = facts {
-                                        if let Some(count) = facts.count.as_deref() {
-                                            components::caption(ui, count);
-                                        }
-                                        if let Some(margin) = facts.margin.as_deref() {
-                                            components::caption(ui, margin);
-                                        }
+                                        margin_caption(
+                                            ui,
+                                            facts.per_unit.as_deref(),
+                                            facts.margin.as_ref(),
+                                        );
                                         if let Some(suggestion) = facts.suggestion.as_deref() {
                                             components::caption(ui, suggestion);
                                         }
@@ -628,12 +640,6 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                                 }
                                             },
                                         );
-                                        if let Some(cost) = facts.and_then(|f| f.cost.as_deref()) {
-                                            ui.with_layout(
-                                                egui::Layout::right_to_left(egui::Align::Center),
-                                                |ui| components::caption(ui, cost),
-                                            );
-                                        }
                                         }),
                                     );
                                     removed
@@ -875,7 +881,7 @@ pub(super) fn purchase_received_page(ui: &mut egui::Ui, state: &mut State) {
                                     ui.label(components::semibold(&line.name).size(TYPE.body));
                                     components::caption(ui, &bought_label(line));
                                     if let Some(money_line) = margin {
-                                        components::caption(ui, &money_line);
+                                        margin_caption(ui, None, Some(&money_line));
                                     }
                                     if let Some(date) = line.expires_on.as_deref() {
                                         components::caption(ui, &format!("Expires {date}"));
@@ -1069,11 +1075,14 @@ pub fn supplier_payment_modal(ctx: &egui::Context, state: &mut State) {
 
 /// What the page needs beside a line before it borrows the draft mutably.
 struct LineHelp {
-    margin: Option<String>,
-    /// The pack conversion, on its own line under the product name: `3 × 10 = 30 tablets`.
+    /// The two margins, signed so each can be painted by its own direction.
+    margin: Option<MarginNote>,
+    /// The compact per-unit figure, folded into the margin caption.
+    per_unit: Option<String>,
+    /// The full division, folded into the info icon's tooltip.
+    cost_hover: Option<String>,
+    /// The pack conversion, folded into the info icon's tooltip.
     count: Option<String>,
-    /// The per-unit cost conversion, under the cost field: `500 per tablet`.
-    cost: Option<String>,
     mixup: Option<String>,
     suggestion: Option<String>,
     product_pack_size: i64,
@@ -1093,7 +1102,7 @@ pub(super) fn line_margin(
     product: Option<&Product>,
     pack_cost: Option<i64>,
     pack_size: i64,
-) -> Option<String> {
+) -> Option<MarginNote> {
     let product = product?;
     let pack_cost = pack_cost?;
     let pack_size = pack_size.max(1);
@@ -1102,15 +1111,106 @@ pub(super) fn line_margin(
         return None;
     }
     let price = product.price_minor;
-    let margin = ((price - cost) * 100 + price / 2) / price;
-    let Some(wholesale) = product.wholesale_price_minor.filter(|price| *price > 0) else {
-        return Some(format!("{margin}% margin"));
-    };
-    let trade = ((wholesale - cost) * 100 + wholesale / 2) / wholesale;
-    Some(format!("{margin}% retail · {trade}% wholesale"))
+    let retail = ((price - cost) * 100 + price / 2) / price;
+    let wholesale = product
+        .wholesale_price_minor
+        .filter(|price| *price > 0)
+        .map(|price| ((price - cost) * 100 + price / 2) / price);
+    Some(MarginNote { retail, wholesale })
 }
 
-/// The pack conversion, on its own line under the product name: `3 × 10 = 30 tablets`.
+/// The two margins as signed percentages, so a thin trade price can be painted
+/// red without dragging a healthy shelf margin down with it.
+#[derive(Clone, Copy)]
+pub(super) struct MarginNote {
+    retail: i64,
+    wholesale: Option<i64>,
+}
+
+impl MarginNote {
+    /// The short text form, asserted by the margin tests.
+    #[cfg(test)]
+    pub(super) fn text(self) -> String {
+        match self.wholesale {
+            Some(trade) => format!("{}% R · {}% W", self.retail, trade),
+            None => format!("{}% margin", self.retail),
+        }
+    }
+}
+
+/// The cost meaning on one line: per-unit figure and margin side by side, each
+/// margin coloured by its own sign. The separators stay muted; the minus sign
+/// means colour is reinforcement, never the only signal.
+fn margin_caption(ui: &mut egui::Ui, per_unit: Option<&str>, margin: Option<&MarginNote>) {
+    let palette = theme::current(ui.ctx());
+    let tint = |value: i64| -> Rgb {
+        match value.cmp(&0) {
+            std::cmp::Ordering::Greater => palette.success,
+            std::cmp::Ordering::Less => palette.danger,
+            std::cmp::Ordering::Equal => palette.text_muted,
+        }
+    };
+    let mut parts: Vec<(String, Rgb)> = Vec::new();
+    if let Some(per) = per_unit {
+        parts.push((per.to_owned(), palette.text_muted));
+    }
+    if let Some(note) = margin {
+        parts.push((format!("{}% R", note.retail), tint(note.retail)));
+        if let Some(trade) = note.wholesale {
+            parts.push((format!("{}% W", trade), tint(trade)));
+        }
+    }
+    if parts.is_empty() {
+        return;
+    }
+    ui.horizontal(|ui| {
+        for (index, (text, color)) in parts.iter().enumerate() {
+            if index > 0 {
+                components::caption(ui, "·");
+            }
+            ui.label(
+                egui::RichText::new(text)
+                    .size(TYPE.small)
+                    .color(egui::Color32::from(*color)),
+            );
+        }
+    });
+}
+
+/// What the info icon says: the pack conversion and, once a cost is typed, the
+/// division that produced the per-unit figure. Both used to be permanent rows.
+fn line_info(facts: &LineHelp) -> Option<String> {
+    match (facts.count.as_deref(), facts.cost_hover.as_deref()) {
+        (Some(count), Some(division)) => Some(format!("{count}\n{division}")),
+        (Some(count), None) => Some(count.to_owned()),
+        (None, Some(division)) => Some(division.to_owned()),
+        (None, None) => None,
+    }
+}
+
+/// The per-unit cost in its shortest useful form: `USh 12/tablet`.
+///
+/// It shares the margin caption, so a pack line does not need another row
+/// under the numbers. The division itself is on the info icon's tooltip.
+pub(super) fn per_unit_cost(
+    line: &state::PurchaseLineDraft,
+    product: Option<&Product>,
+    cost_minor: Option<i64>,
+    currency: money::Currency,
+) -> Option<String> {
+    let size = line.pack_size.trim().parse::<i64>().ok()?.max(1);
+    if size <= 1 {
+        return None;
+    }
+    let cost = cost_minor.filter(|cost| *cost > 0)?;
+    let unit = product
+        .map(|product| product.unit_label.as_str())
+        .unwrap_or("unit");
+    let per = (cost + size / 2) / size;
+    Some(format!("{}/{unit}", Money::new(per, currency).format()))
+}
+
+/// The pack conversion shown on the info icon: `3 × 10 = 30 tablets`.
 ///
 /// It is the count a cashier checks against the delivery note, using the pack
 /// size already typed on the row. A loose line needs no arithmetic.
@@ -1211,7 +1311,7 @@ pub(super) fn cost_mixup_hint(
     ))
 }
 
-fn receive_margin(state: &State, line: &crate::db::PurchaseLine) -> Option<String> {
+fn receive_margin(state: &State, line: &crate::db::PurchaseLine) -> Option<MarginNote> {
     let product = line
         .product_id
         .and_then(|id| state.products.iter().find(|product| product.id == id));
