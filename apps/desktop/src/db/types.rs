@@ -629,7 +629,7 @@ impl PurchaseStatus {
 
     pub fn label(self) -> &'static str {
         match self {
-            PurchaseStatus::Planned => "To buy",
+            PurchaseStatus::Planned => "Planned",
             PurchaseStatus::Received => "Received",
         }
     }

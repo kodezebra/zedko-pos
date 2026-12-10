@@ -157,7 +157,10 @@ pub fn supplier_editor_modal(ctx: &egui::Context, state: &mut State) {
                 ui.add_space(SPACING.xs);
                 ui.horizontal(|ui| {
                     text_field(ui, &mut draft.payment_terms, "30", 80.0);
-                    components::caption(ui, "days to pay a received trip · 0 means on receipt");
+                    components::caption(
+                        ui,
+                        "days to pay a received restock list · 0 means on receipt",
+                    );
                     inline_error(ui, draft.error.as_ref(), state::Field::Terms);
                 });
             });

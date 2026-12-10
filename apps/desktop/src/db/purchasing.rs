@@ -822,7 +822,7 @@ pub fn record_supplier_payment(
         [purchase_id],
         |row| row.get(0),
     )?;
-    anyhow::ensure!(received, "only a received trip can be paid");
+    anyhow::ensure!(received, "only a received restock list can be paid");
 
     let owed: i64 = transaction.query_row(
         "SELECT COALESCE(SUM(l.qty_received * l.unit_cost_minor * l.pack_size), 0)
@@ -834,7 +834,7 @@ pub fn record_supplier_payment(
     )?;
     anyhow::ensure!(
         amount_minor <= owed,
-        "payment of {amount_minor} exceeds the {owed} still owed on this trip"
+        "payment of {amount_minor} exceeds the {owed} still owed on this restock list"
     );
 
     transaction.execute(

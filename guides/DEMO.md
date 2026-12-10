@@ -51,7 +51,7 @@ cloud. The till keeps selling if the internet is down."
 
 - `F3` → **Restock → New list → Add low stock** → open Amoxicillin → receive two
   lines with expiry dates 10 and 40 days from today, unit cost per pack.
-  **Received** twice.
+  **Receive stock** twice.
 - **Stock: Expiring** shows the nearer batch; a sale takes that date first.
 - Products → **Expiring stock** → **Pull to waste** on the near batch: one dated
   waste movement, later batch stays. Say: "Oldest out first; nothing is silently
@@ -70,7 +70,7 @@ cloud. The till keeps selling if the internet is down."
 ## 7. Restock and close — [07](07-restock-and-close.md)
 
 - Restock → **Add low stock** → receive with a unit cost (choose *per pack*
-  where relevant) → **Received** twice. Stock returns; cost feeds margin.
+  where relevant) → **Receive stock** twice. Stock returns; cost feeds margin.
 - Click the Paracetamol count → **Counted** = shelf number → signed difference
   recorded in **History**. Add a **Spoilage** write-off if you want to show the
   reasons.

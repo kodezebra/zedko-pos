@@ -783,6 +783,42 @@ fn purchase_picker_action_says_when_a_line_is_a_repeat() {
     assert_eq!(purchases::product_picker_action(true), "Added");
 }
 
+/// Saving a plan and receiving stock are different outcomes, so the two
+/// toolbar buttons must never read as synonyms. The armed press keeps the
+/// same verb: the second click is the same act, not a new one.
+#[test]
+fn receive_button_names_the_outcome_and_stays_armed() {
+    let mut draft = purchase_draft(None, vec![(1, "Milk")], "");
+
+    assert_eq!(
+        purchases::receive_label(Some(&draft)),
+        actions::labels::RECEIVE_STOCK
+    );
+    assert_eq!(
+        actions::labels::SAVE_LIST,
+        "Save list",
+        "saving leaves stock alone"
+    );
+
+    draft.confirm_receive = true;
+    assert_eq!(
+        purchases::receive_label(Some(&draft)),
+        actions::labels::CONFIRM_RECEIVE_STOCK
+    );
+    assert_eq!(
+        purchases::receive_label(None),
+        actions::labels::RECEIVE_STOCK
+    );
+}
+
+/// The badge and the sidebar filter say the same thing as the guide: a list
+/// is planned until the goods are received, not "to buy".
+#[test]
+fn the_status_badge_calls_a_plan_planned() {
+    assert_eq!(PurchaseStatus::Planned.label(), "Planned");
+    assert_eq!(PurchaseStatus::Received.label(), "Received");
+}
+
 #[test]
 fn low_stock_action_hides_when_everything_is_handled() {
     let mut low = stock_item(1, "Milk", "Dairy", true);
@@ -887,34 +923,111 @@ fn purchase_margin_shows_retail_and_wholesale() {
     medicine.wholesale_price_minor = Some(23);
 
     assert_eq!(
-        purchases::line_margin(Some(&medicine), Some(1_600), 100).as_deref(),
-        Some("68% retail · 30% wholesale")
+        purchases::line_margin(Some(&medicine), Some(1_600), 100)
+            .map(|note| note.text())
+            .as_deref(),
+        Some("68% R · 30% W")
     );
     medicine.wholesale_price_minor = None;
     assert_eq!(
-        purchases::line_margin(Some(&medicine), Some(1_600), 100).as_deref(),
+        purchases::line_margin(Some(&medicine), Some(1_600), 100)
+            .map(|note| note.text())
+            .as_deref(),
         Some("68% margin")
     );
 }
 
-/// The cost box is ambiguous until the line says what one purchase unit is.
+/// The count and the division share the info icon's tooltip. Neither needs
+/// the other, so each can appear alone.
 #[test]
-fn cost_explanation_names_the_box_and_the_unit_cost() {
-    let line = purchase_line("1600", "100");
+fn count_explanation_names_the_units_and_cost_shows_the_division() {
     let medicine = product(1, "Paracetamol", None);
-
-    let text =
-        purchases::cost_explanation(&line, Some(&medicine), Some(1_600), money::Currency::UGX)
-            .expect("a box line has an explanation");
-    assert!(text.contains("one box of 100 unit"), "{text}");
-    assert!(text.contains("USh 1600 ÷ 100 = USh 16 per unit"), "{text}");
-
     let loose = purchase_line("16", "1");
+    assert_eq!(purchases::count_explanation(&loose, Some(&medicine)), None);
     assert_eq!(
         purchases::cost_explanation(&loose, Some(&medicine), Some(16), money::Currency::UGX),
         None,
         "a loose line needs no arithmetic"
     );
+
+    let mut line = purchase_line("1600", "100");
+    assert_eq!(
+        purchases::count_explanation(&line, Some(&medicine)).as_deref(),
+        Some("1 × 100 = 100 unit")
+    );
+    let text =
+        purchases::cost_explanation(&line, Some(&medicine), Some(1_600), money::Currency::UGX)
+            .expect("a pack line has a cost caption");
+    assert!(text.contains("USh 16 per unit"), "{text}");
+    assert!(text.contains("USh 1600 ÷ 100"), "{text}");
+    assert!(!text.contains("box"), "{text}");
+
+    line.qty = String::new();
+    assert_eq!(
+        purchases::count_explanation(&line, Some(&medicine)),
+        None,
+        "no count line until a quantity is typed"
+    );
+    let text =
+        purchases::cost_explanation(&line, Some(&medicine), Some(1_600), money::Currency::UGX)
+            .expect("an empty quantity still explains the cost");
+    assert!(text.contains("USh 16 per unit"), "{text}");
+}
+
+/// Three packs of ten are thirty tablets, in the unit label stored on the
+/// product. The same division sets the price the till uses for margin.
+#[test]
+fn count_explanation_converts_packs_into_the_stored_unit_label() {
+    let mut medicine = product(1, "Paracetamol", None);
+    medicine.unit_label = "tablet".to_owned();
+    let mut line = purchase_line("5000", "10");
+    line.qty = "3".to_owned();
+
+    assert_eq!(
+        purchases::count_explanation(&line, Some(&medicine)).as_deref(),
+        Some("3 × 10 = 30 tablet")
+    );
+    let text =
+        purchases::cost_explanation(&line, Some(&medicine), Some(5_000), money::Currency::UGX)
+            .expect("a pack line has a cost caption");
+    assert!(text.contains("USh 500 per tablet"), "{text}");
+    assert!(text.contains("USh 5000 ÷ 10"), "{text}");
+}
+
+#[test]
+fn an_unknown_cost_still_shows_the_count_line() {
+    let mut line = purchase_line("", "10");
+    line.qty = "3".to_owned();
+
+    assert_eq!(
+        purchases::count_explanation(&line, None).as_deref(),
+        Some("3 × 10 = 30 unit")
+    );
+    assert_eq!(
+        purchases::cost_explanation(&line, None, None, money::Currency::UGX),
+        None,
+        "nothing to divide until a cost is typed"
+    );
+}
+
+/// Grouping is cosmetic to the parser, so a typed 1,600 is the same pack cost
+/// as 1600 and produces the same per-unit figure.
+#[test]
+fn grouped_cost_input_reaches_the_cost_caption() {
+    let mut line = purchase_line("1,600", "100");
+    line.qty = "3".to_owned();
+    let cost = money::Money::parse(&line.cost, money::Currency::UGX)
+        .expect("a grouped amount parses")
+        .minor();
+
+    assert_eq!(
+        purchases::count_explanation(&line, None).as_deref(),
+        Some("3 × 100 = 300 unit")
+    );
+    let text = purchases::cost_explanation(&line, None, Some(cost), money::Currency::UGX)
+        .expect("a pack line has a cost caption");
+    assert!(text.contains("USh 16 per unit"), "{text}");
+    assert!(text.contains("USh 1600 ÷ 100"), "{text}");
 }
 
 /// Typing the per-tablet price into a box line is the mistake the old label

@@ -30,7 +30,7 @@ pub(super) fn purchase_title(state: &State) -> String {
         return if draft.id.is_none() {
             "New list".to_owned()
         } else {
-            "Market trip".to_owned()
+            "Restock list".to_owned()
         };
     }
     if let Some(detail) = &state.purchase_view {
@@ -38,13 +38,24 @@ pub(super) fn purchase_title(state: &State) -> String {
             .purchase
             .supplier
             .clone()
-            .unwrap_or_else(|| "Market trip".to_owned());
+            .unwrap_or_else(|| "Restock list".to_owned());
     }
     "Restock".to_owned()
 }
 
+/// The primary action names its outcome, not the status it leaves behind:
+/// saving a plan leaves the shelf alone, receiving writes to it. The armed
+/// press keeps the verb so both presses read as one act.
+pub(super) fn receive_label(draft: Option<&state::PurchaseDraft>) -> &'static str {
+    if draft.is_some_and(|draft| draft.confirm_receive) {
+        actions::labels::CONFIRM_RECEIVE_STOCK
+    } else {
+        actions::labels::RECEIVE_STOCK
+    }
+}
+
 pub(super) fn purchase_header(ui: &mut egui::Ui) {
-    components::table_header(ui, "Purchase");
+    components::table_header(ui, "Restock list");
     components::divider(ui);
 }
 
@@ -71,7 +82,7 @@ pub(super) fn purchase_row(
     let title = purchase
         .supplier
         .clone()
-        .unwrap_or_else(|| "Market trip".to_owned());
+        .unwrap_or_else(|| "Restock list".to_owned());
 
     ui.horizontal(|ui| {
         ui.set_min_height(52.0);
@@ -79,13 +90,18 @@ pub(super) fn purchase_row(
             ui.label(components::semibold(&title).size(TYPE.body));
             let detail = match purchase.status {
                 PurchaseStatus::Planned => format!(
-                    "To buy · {} · {}",
+                    "{} · {} · {}",
+                    purchase.status.label(),
                     purchase.created_at,
                     purchase.count_label()
                 ),
                 PurchaseStatus::Received => {
                     let when = purchase.received_at.as_deref().unwrap_or("Received");
-                    format!("Received · {when} · {}", purchase.count_label())
+                    format!(
+                        "{} · {when} · {}",
+                        purchase.status.label(),
+                        purchase.count_label()
+                    )
                 }
             };
             components::caption(ui, &detail);
@@ -170,6 +186,10 @@ const PICKER_PANE_SHARE: f32 = 0.34;
 const PICKER_PANE_MIN: f32 = 300.0;
 const PICKER_PANE_MAX: f32 = 400.0;
 const LINES_PANE_MIN: f32 = 380.0;
+/// The count, cost, pack and trash controls own a fixed slice of a line row.
+/// Without a width of their own they measure as wide as the row and squeeze
+/// the product name down to an ellipsis.
+const LINE_FIELDS_WIDTH: f32 = 360.0;
 
 /// The read-only lists a purchase form is built from, assembled once per frame.
 ///
@@ -334,7 +354,9 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                         .find(|item| item.product_id == line.product_id);
                     LineHelp {
                         margin: line_margin(product, cost, pack_size),
-                        explanation: cost_explanation(line, product, cost, currency),
+                        per_unit: per_unit_cost(line, product, cost, currency),
+                        cost_hover: cost_explanation(line, product, cost, currency),
+                        count: count_explanation(line, product),
                         mixup: cost_mixup_hint(line, stock, cost, currency),
                         suggestion: stock.and_then(suggested_note),
                         product_pack_size: product.map(|item| item.pack_size).unwrap_or(1),
@@ -346,6 +368,14 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                 .collect()
         })
         .unwrap_or_default();
+    // The column names follow the list, not one line: a list buying packs is a
+    // list of packs even where a single line has been changed back to loose.
+    let any_pack = state.purchase_editor.as_ref().is_some_and(|draft| {
+        draft
+            .lines
+            .iter()
+            .any(|line| line.pack_size.trim().parse::<i64>().unwrap_or(1).max(1) > 1)
+    });
 
     let Some(draft) = state.purchase_editor.as_mut() else {
         return;
@@ -425,9 +455,11 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
         components::caption(
             ui,
             if draft.id.is_some() {
-                "Change a quantity to what came home before you mark the list received."
+                "Change the quantities to what came back. Save list keeps the plan; \
+                 Receive stock adds it to the shelf."
             } else {
-                "Add what you mean to buy. Quantities can change when the goods arrive."
+                "Add what you mean to buy. Save list keeps it as a plan; \
+                 Receive stock adds what came back to the shelf."
             },
         );
         ui.add_space(SPACING.xs);
@@ -470,86 +502,146 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                 // Right side first: same order as a line, from the
                                 // trash button back to the pack size.
                                 head(ui, "", 44.0);
-                                head(ui, "Cost", 110.0);
+                                head(ui, if any_pack { "Pack cost" } else { "Cost" }, 110.0);
                                 components::caption(ui, "×");
-                                head(ui, "Qty", 70.0);
+                                head(ui, if any_pack { "Packs" } else { "Qty" }, 70.0);
                                 head(ui, "Per pack", 54.0);
                             },
                         );
                     for (index, line) in draft.lines.iter_mut().enumerate() {
-                        // The numbers are a quantity and a unit cost, so the row
-                        // says so with the one symbol that reads as arithmetic:
-                        // 12 x 2,000. The name keeps whatever is left.
+                        // The pack arithmetic moved into the info icon beside the
+                        // name; the per-unit cost and margins share one short line.
+                        // Give the row room for whichever captions remain, so
+                        // typing a margin never clips a hint mid-key.
+                        let facts = help.get(index);
+                        let dated = derived.perishable().contains(&line.product_id);
+                        let extra_lines = usize::from(line.planned_qty.is_some())
+                            + usize::from(facts.is_some_and(|f| {
+                                f.per_unit.is_some() || f.margin.is_some()
+                            }))
+                            + usize::from(facts.is_some_and(|f| f.suggestion.is_some()))
+                            + usize::from(facts.is_some_and(|f| f.mixup.is_some()))
+                            + usize::from(dated);
+                        let row_height = (44.0 + 18.0 * extra_lines as f32).max(74.0);
                         let (_, removed) = egui::containers::Sides::new()
-                            .height(74.0)
+                            .height(row_height)
                             .shrink_left()
                             .truncate()
                             .show(
                                 ui,
                                 |ui| {
-                                    ui.label(components::semibold(&line.name).size(TYPE.body));
+                                    ui.horizontal(|ui| {
+                                        ui.label(components::semibold(&line.name).size(TYPE.body));
+                                        if let Some(info) = facts.and_then(line_info) {
+                                            Icon::named("info")
+                                                .unwrap_or(Icon::WARNING)
+                                                .paint_colored(
+                                                    ui,
+                                                    13.0,
+                                                    theme::current(ui.ctx()).text_muted.into(),
+                                                )
+                                                .on_hover_text(info);
+                                        }
+                                    });
                                     if let Some(planned) = line.planned_qty {
                                         components::caption(ui, &format!("Planned {planned}"));
                                     }
-                                    if let Some(hint) = help.get(index) {
-                                        if let Some(explanation) = hint.explanation.as_deref() {
-                                            components::caption(ui, explanation);
-                                        }
-                                        if let Some(margin) = hint.margin.as_deref() {
-                                            components::caption(ui, margin);
-                                        }
-                                        if let Some(suggestion) = hint.suggestion.as_deref() {
+                                    if let Some(facts) = facts {
+                                        margin_caption(
+                                            ui,
+                                            facts.per_unit.as_deref(),
+                                            facts.margin.as_ref(),
+                                        );
+                                        if let Some(suggestion) = facts.suggestion.as_deref() {
                                             components::caption(ui, suggestion);
                                         }
-                                        if let Some(mixup) = hint.mixup.as_deref() {
+                                        if let Some(mixup) = facts.mixup.as_deref() {
                                             components::caption(ui, mixup);
                                         }
                                     }
                                 },
                                 |ui| {
                                     let mut removed = false;
-                                    if components::icon_button(ui, Icon::TRASH, 44.0)
-                                        .on_hover_text("Remove")
-                                        .clicked()
-                                    {
-                                        removed = true;
-                                    }
-                                    text_field(ui, &mut line.cost, "Cost", 110.0).on_hover_text(
-                                        "Cost of one purchase unit — a box when Per pack is above 1",
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(LINE_FIELDS_WIDTH, row_height),
+                                        egui::Layout::top_down(egui::Align::Center),
+                                        |ui| ui.vertical(|ui| {
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if components::icon_button(ui, Icon::TRASH, 44.0)
+                                                    .on_hover_text("Remove")
+                                                    .clicked()
+                                                {
+                                                    removed = true;
+                                                }
+                                                let typed_size = line
+                                                    .pack_size
+                                                    .trim()
+                                                    .parse::<i64>()
+                                                    .unwrap_or(1)
+                                                    .max(1);
+                                                let is_pack = typed_size > 1;
+                                                let each = facts
+                                                    .map(|fact| fact.unit_label.as_str())
+                                                    .unwrap_or("unit");
+                                                let cost_hint = if is_pack {
+                                                    format!("Cost of one pack of {typed_size} {each}")
+                                                } else {
+                                                    "Cost of one unit bought".to_owned()
+                                                };
+                                                text_field(
+                                                    ui,
+                                                    &mut line.cost,
+                                                    if is_pack { "Pack cost" } else { "Cost" },
+                                                    110.0,
+                                                )
+                                                .on_hover_text(cost_hint);
+                                                components::caption(ui, "×");
+                                                text_field(
+                                                    ui,
+                                                    &mut line.qty,
+                                                    if is_pack { "Packs" } else { "Qty" },
+                                                    70.0,
+                                                )
+                                                .on_hover_text(
+                                                    "How many units bought — packs or loose",
+                                                );
+                                                let product_size = facts
+                                                    .map(|fact| fact.product_pack_size)
+                                                    .unwrap_or(1);
+                                                if line.pack_size_override || typed_size != product_size
+                                                {
+                                                    text_field(ui, &mut line.pack_size, "1", 54.0)
+                                                        .on_hover_text(
+                                                            "Base units in one unit bought",
+                                                        );
+                                                } else {
+                                                    ui.add_enabled(
+                                                        false,
+                                                        egui::Button::new(line.pack_size.clone())
+                                                            .min_size(egui::vec2(54.0, 0.0)),
+                                                    )
+                                                    .on_hover_text(format!(
+                                                        "From the product — {product_size} {each} in one pack"
+                                                    ));
+                                                    if components::icon_button(
+                                                        ui,
+                                                        Icon::SETTINGS,
+                                                        28.0,
+                                                    )
+                                                    .on_hover_text(format!(
+                                                        "Change pack size — currently {product_size} {each} from the product"
+                                                    ))
+                                                    .clicked()
+                                                    {
+                                                        line.pack_size_override = true;
+                                                    }
+                                                }
+                                            },
+                                        );
+                                        }),
                                     );
-                                    components::caption(ui, "×");
-                                    text_field(ui, &mut line.qty, "Qty", 70.0)
-                                        .on_hover_text("How many purchase units — packs or loose");
-                                    let facts = help.get(index);
-                                    let product_size = facts
-                                        .map(|fact| fact.product_pack_size)
-                                        .unwrap_or(1);
-                                    let typed_size =
-                                        line.pack_size.trim().parse::<i64>().unwrap_or(1);
-                                    if line.pack_size_override || typed_size != product_size {
-                                        text_field(ui, &mut line.pack_size, "1", 54.0)
-                                            .on_hover_text("Base units in one purchase unit");
-                                    } else {
-                                        let each = facts
-                                            .map(|fact| fact.unit_label.as_str())
-                                            .unwrap_or("unit");
-                                        ui.add_enabled(
-                                            false,
-                                            egui::Button::new(line.pack_size.clone())
-                                                .min_size(egui::vec2(54.0, 0.0)),
-                                        )
-                                        .on_hover_text(format!(
-                                            "From the product — {product_size} {each} in one box"
-                                        ));
-                                        if components::icon_button(ui, Icon::SETTINGS, 28.0)
-                                            .on_hover_text(format!(
-                                                "Change pack size — currently {product_size} {each} from the product"
-                                            ))
-                                            .clicked()
-                                        {
-                                            line.pack_size_override = true;
-                                        }
-                                    }
                                     removed
                                 },
                             );
@@ -563,7 +655,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                                 text_field(ui, &mut line.expires_on, "YYYY-MM-DD", 130.0)
                                     .on_hover_text(
                                         "The date printed on the pack — required when you receive it. \
-                                     A second dated delivery needs a second trip.",
+                                     A second dated delivery needs a second restock list.",
                                     );
                             });
                         }
@@ -592,7 +684,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
                         },
                     );
                 } else {
-                    components::caption(ui, "Add a quantity and cost to see the trip total.");
+                    components::caption(ui, "Add a quantity and cost to see the list total.");
                 }
 
                 if draft.id.is_some() {
@@ -629,7 +721,7 @@ pub(super) fn purchase_page(ui: &mut egui::Ui, state: &mut State) {
         if derived.candidates().is_empty() {
             components::caption(
                 ui,
-                "No tracked products yet. Track stock first, then plan a purchase.",
+                "No tracked products yet. Track stock first, then add one to the restock list.",
             );
         } else if matches.is_empty() {
             components::caption(ui, "No other tracked product matches.");
@@ -761,7 +853,7 @@ pub(super) fn purchase_received_page(ui: &mut egui::Ui, state: &mut State) {
 
             ui.add_space(SPACING.md);
             if detail.lines.is_empty() {
-                components::caption(ui, "No lines on this trip.");
+                components::caption(ui, "No lines on this list.");
             } else {
                 components::divider(ui);
                 egui::containers::Sides::new()
@@ -789,7 +881,7 @@ pub(super) fn purchase_received_page(ui: &mut egui::Ui, state: &mut State) {
                                     ui.label(components::semibold(&line.name).size(TYPE.body));
                                     components::caption(ui, &bought_label(line));
                                     if let Some(money_line) = margin {
-                                        components::caption(ui, &money_line);
+                                        margin_caption(ui, None, Some(&money_line));
                                     }
                                     if let Some(date) = line.expires_on.as_deref() {
                                         components::caption(ui, &format!("Expires {date}"));
@@ -813,9 +905,9 @@ pub(super) fn purchase_received_page(ui: &mut egui::Ui, state: &mut State) {
             match detail.purchase.cost_minor {
                 Some(cost) => components::caption(
                     ui,
-                    &format!("Trip total {}.", Money::new(cost, currency).format()),
+                    &format!("Bought total {}.", Money::new(cost, currency).format()),
                 ),
-                None => components::caption(ui, "No cost was recorded for this trip."),
+                None => components::caption(ui, "No cost was recorded for this list."),
             }
 
             ui.add_space(SPACING.md);
@@ -983,8 +1075,14 @@ pub fn supplier_payment_modal(ctx: &egui::Context, state: &mut State) {
 
 /// What the page needs beside a line before it borrows the draft mutably.
 struct LineHelp {
-    margin: Option<String>,
-    explanation: Option<String>,
+    /// The two margins, signed so each can be painted by its own direction.
+    margin: Option<MarginNote>,
+    /// The compact per-unit figure, folded into the margin caption.
+    per_unit: Option<String>,
+    /// The full division, folded into the info icon's tooltip.
+    cost_hover: Option<String>,
+    /// The pack conversion, folded into the info icon's tooltip.
+    count: Option<String>,
     mixup: Option<String>,
     suggestion: Option<String>,
     product_pack_size: i64,
@@ -1004,7 +1102,7 @@ pub(super) fn line_margin(
     product: Option<&Product>,
     pack_cost: Option<i64>,
     pack_size: i64,
-) -> Option<String> {
+) -> Option<MarginNote> {
     let product = product?;
     let pack_cost = pack_cost?;
     let pack_size = pack_size.max(1);
@@ -1013,17 +1111,131 @@ pub(super) fn line_margin(
         return None;
     }
     let price = product.price_minor;
-    let margin = ((price - cost) * 100 + price / 2) / price;
-    let Some(wholesale) = product.wholesale_price_minor.filter(|price| *price > 0) else {
-        return Some(format!("{margin}% margin"));
-    };
-    let trade = ((wholesale - cost) * 100 + wholesale / 2) / wholesale;
-    Some(format!("{margin}% retail · {trade}% wholesale"))
+    let retail = ((price - cost) * 100 + price / 2) / price;
+    let wholesale = product
+        .wholesale_price_minor
+        .filter(|price| *price > 0)
+        .map(|price| ((price - cost) * 100 + price / 2) / price);
+    Some(MarginNote { retail, wholesale })
 }
 
-/// What the cost cell means on one line. "Unit cost" is ambiguous when the
-/// unit is a box: say so before a number is typed, and show the per-base-unit
-/// figure the till will actually use for margin and cost of goods.
+/// The two margins as signed percentages, so a thin trade price can be painted
+/// red without dragging a healthy shelf margin down with it.
+#[derive(Clone, Copy)]
+pub(super) struct MarginNote {
+    retail: i64,
+    wholesale: Option<i64>,
+}
+
+impl MarginNote {
+    /// The short text form, asserted by the margin tests.
+    #[cfg(test)]
+    pub(super) fn text(self) -> String {
+        match self.wholesale {
+            Some(trade) => format!("{}% R · {}% W", self.retail, trade),
+            None => format!("{}% margin", self.retail),
+        }
+    }
+}
+
+/// The cost meaning on one line: per-unit figure and margin side by side, each
+/// margin coloured by its own sign. The separators stay muted; the minus sign
+/// means colour is reinforcement, never the only signal.
+fn margin_caption(ui: &mut egui::Ui, per_unit: Option<&str>, margin: Option<&MarginNote>) {
+    let palette = theme::current(ui.ctx());
+    let tint = |value: i64| -> Rgb {
+        match value.cmp(&0) {
+            std::cmp::Ordering::Greater => palette.success,
+            std::cmp::Ordering::Less => palette.danger,
+            std::cmp::Ordering::Equal => palette.text_muted,
+        }
+    };
+    let mut parts: Vec<(String, Rgb)> = Vec::new();
+    if let Some(per) = per_unit {
+        parts.push((per.to_owned(), palette.text_muted));
+    }
+    if let Some(note) = margin {
+        parts.push((format!("{}% R", note.retail), tint(note.retail)));
+        if let Some(trade) = note.wholesale {
+            parts.push((format!("{}% W", trade), tint(trade)));
+        }
+    }
+    if parts.is_empty() {
+        return;
+    }
+    ui.horizontal(|ui| {
+        for (index, (text, color)) in parts.iter().enumerate() {
+            if index > 0 {
+                components::caption(ui, "·");
+            }
+            ui.label(
+                egui::RichText::new(text)
+                    .size(TYPE.small)
+                    .color(egui::Color32::from(*color)),
+            );
+        }
+    });
+}
+
+/// What the info icon says: the pack conversion and, once a cost is typed, the
+/// division that produced the per-unit figure. Both used to be permanent rows.
+fn line_info(facts: &LineHelp) -> Option<String> {
+    match (facts.count.as_deref(), facts.cost_hover.as_deref()) {
+        (Some(count), Some(division)) => Some(format!("{count}\n{division}")),
+        (Some(count), None) => Some(count.to_owned()),
+        (None, Some(division)) => Some(division.to_owned()),
+        (None, None) => None,
+    }
+}
+
+/// The per-unit cost in its shortest useful form: `USh 12/tablet`.
+///
+/// It shares the margin caption, so a pack line does not need another row
+/// under the numbers. The division itself is on the info icon's tooltip.
+pub(super) fn per_unit_cost(
+    line: &state::PurchaseLineDraft,
+    product: Option<&Product>,
+    cost_minor: Option<i64>,
+    currency: money::Currency,
+) -> Option<String> {
+    let size = line.pack_size.trim().parse::<i64>().ok()?.max(1);
+    if size <= 1 {
+        return None;
+    }
+    let cost = cost_minor.filter(|cost| *cost > 0)?;
+    let unit = product
+        .map(|product| product.unit_label.as_str())
+        .unwrap_or("unit");
+    let per = (cost + size / 2) / size;
+    Some(format!("{}/{unit}", Money::new(per, currency).format()))
+}
+
+/// The pack conversion shown on the info icon: `3 × 10 = 30 tablets`.
+///
+/// It is the count a cashier checks against the delivery note, using the pack
+/// size already typed on the row. A loose line needs no arithmetic.
+pub(super) fn count_explanation(
+    line: &state::PurchaseLineDraft,
+    product: Option<&Product>,
+) -> Option<String> {
+    let size = line.pack_size.trim().parse::<i64>().ok()?.max(1);
+    if size <= 1 {
+        return None;
+    }
+    let qty = line.qty.trim().parse::<i64>().ok().filter(|qty| *qty > 0)?;
+    let unit = product
+        .map(|product| product.unit_label.as_str())
+        .unwrap_or("unit");
+    Some(format!(
+        "{qty} × {size} = {} {unit}",
+        qty.saturating_mul(size)
+    ))
+}
+
+/// The per-unit price behind a pack cost, under the cost field: `500 per tablet`.
+///
+/// It is the same division margin and cost of goods use; this only says it
+/// out loud where the cashier typed the pack cost.
 pub(super) fn cost_explanation(
     line: &state::PurchaseLineDraft,
     product: Option<&Product>,
@@ -1034,17 +1246,15 @@ pub(super) fn cost_explanation(
     if size <= 1 {
         return None;
     }
-    let each = product
+    let cost = cost_minor.filter(|cost| *cost > 0)?;
+    let unit = product
         .map(|product| product.unit_label.as_str())
         .unwrap_or("unit");
-    let Some(cost) = cost_minor.filter(|cost| *cost > 0) else {
-        return Some(format!("Cost is for one box of {size} {each}"));
-    };
     let per = (cost + size / 2) / size;
     Some(format!(
-        "Cost is for one box of {size} {each} · {} ÷ {size} = {} per {each}",
-        Money::new(cost, currency).format(),
-        Money::new(per, currency).format()
+        "{} per {unit} ({} ÷ {size})",
+        Money::new(per, currency).format(),
+        Money::new(cost, currency).format()
     ))
 }
 
@@ -1101,7 +1311,7 @@ pub(super) fn cost_mixup_hint(
     ))
 }
 
-fn receive_margin(state: &State, line: &crate::db::PurchaseLine) -> Option<String> {
+fn receive_margin(state: &State, line: &crate::db::PurchaseLine) -> Option<MarginNote> {
     let product = line
         .product_id
         .and_then(|id| state.products.iter().find(|product| product.id == id));
@@ -1133,7 +1343,7 @@ impl Module for Purchases {
         components::section_title(ui, "Buying");
         components::field_label(ui, "Show");
         ui.add_space(SPACING.xs);
-        for (index, label) in ["All", "To buy", "Received"].into_iter().enumerate() {
+        for (index, label) in ["All", "Planned", "Received"].into_iter().enumerate() {
             if regions::nav_item(ui, state.purchase_filter == index, label).clicked() {
                 state.purchase_filter = index;
             }
@@ -1142,8 +1352,8 @@ impl Module for Purchases {
         ui.add_space(SPACING.md);
         components::caption(
             ui,
-            "Plan a trip before you go, then change the quantities to what came \
-             home. Stock changes only when you mark it received.",
+            "Plan a restock list before you go. Save list keeps the plan; \
+             Receive stock adds what came back to the shelf.",
         );
     }
 
@@ -1156,20 +1366,18 @@ impl Module for Purchases {
             let editing = state.purchase_editor.is_some();
             let title = purchase_title(state);
             // Receiving writes stock and cannot be undone, so the button asks
-            // twice: the first press turns it into a confirmation.
-            let receive_label = match state.purchase_editor.as_ref() {
-                Some(draft) if draft.confirm_receive => "Confirm received",
-                _ => "Received",
-            };
+            // twice: the first press turns it into a confirmation. Both labels
+            // name the same outcome, so the two presses read as one act.
+            let label = receive_label(state.purchase_editor.as_ref());
             let mut back = false;
             let mut save = false;
             let mut receive = false;
             action_bar(ui, PageLeft::Title(&title), |ui| {
                 if editing && can_manage {
-                    if actions::primary_compact(ui, receive_label).clicked() {
+                    if actions::primary_compact(ui, label).clicked() {
                         receive = true;
                     }
-                    if actions::toolbar_compact(ui, "Save").clicked() {
+                    if actions::toolbar_compact(ui, actions::labels::SAVE_LIST).clicked() {
                         save = true;
                     }
                 }
@@ -1241,8 +1449,8 @@ impl Module for Purchases {
             .show(ui, |ui| {
                 components::caption(
                     ui,
-                    "A shopping list for the shop. Add what is low, adjust the quantities \
-                     at the market, and receive what you actually bought.",
+                    "A restock list for the shop. Add what is low, adjust the quantities \
+                     at the market, then receive what you actually bought.",
                 );
                 if let Some(notice) = state.notice.as_deref() {
                     components::caption(ui, notice);

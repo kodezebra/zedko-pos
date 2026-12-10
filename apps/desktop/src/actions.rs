@@ -40,6 +40,12 @@ pub mod labels {
     pub const SAVE_TEMPLATE: &str = "Save template";
     pub const FORGOT_OWNER: &str = "Forgot the owner password?";
     pub const RECORD_STOCK_MOVE: &str = "Record stock move";
+    /// Save a restock list: writes the plan, leaves the shelf alone.
+    pub const SAVE_LIST: &str = "Save list";
+    /// Receive a restock list: writes the count to stock, once and for good.
+    pub const RECEIVE_STOCK: &str = "Receive stock";
+    /// The second, armed press of `RECEIVE_STOCK`.
+    pub const CONFIRM_RECEIVE_STOCK: &str = "Confirm receive stock";
 }
 
 /// Height of an action that carries a whole screen or dialog.
